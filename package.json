@@ -6,20 +6,23 @@
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "tsx server.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --import tsx --test tests/api.test.ts",
+    "test:browser": "playwright test",
+    "test:live": "node scripts/live-smoke.mjs"
+  },
+  "engines": {
+    "node": ">=22.16.0"
   },
   "dependencies": {
-    "clsx": "^2.1.1",
-    "cors": "^2.8.5",
     "express": "^4.21.2",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "tailwind-merge": "^3.0.2"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@tailwindcss/vite": "^4.0.0",
-    "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.1",
     "@types/react": "^19.0.0",

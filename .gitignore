@@ -30,3 +30,9 @@ dist-ssr
 
 # Vercel
 .vercel
+
+# Local verification artifacts may contain account data
+test-results/
+playwright-report/
+.auth/
+artifacts/
