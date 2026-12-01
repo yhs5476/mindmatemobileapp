@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { taskPage } from './task-fixtures';
 
 test('delivered reminder appears before receipt; failed receipt preserves task; both receipts remove task and retain history', async ({ page }) => {
   await fixture(page, { companion: true, prototype: true });
@@ -7,8 +8,8 @@ test('delivered reminder appears before receipt; failed receipt preserves task; 
   let attempts = 0;
   const delivery: any = { delivery_id: 'receipt-test', task_id: 9, original_task_id: 9, title, status: 'completed',
     occurred_at: new Date().toISOString(), reason: null, mobile_received_at: null, task_deleted_at: null };
-  await page.route('**/api/v1/tasks', route => route.fulfill({ json: { success: true, data: deleted ? [] : [{ task_id: 9, title,
-    due_date: '2099-11-16', due_time: null, timezone: 'Asia/Seoul', scheduled_at: null, time_precision: 'date', status: 'pending' }] } }));
+  await page.route(/\/api\/v1\/tasks(?:\?.*)?$/, route => route.fulfill({ json: { success: true, data: taskPage(new URL(route.request().url()), deleted ? [] : [{ task_id: 9, title,
+    due_date: '2099-11-16', due_time: null, timezone: 'Asia/Seoul', scheduled_at: null, time_precision: 'date', status: 'pending' }]) } }));
   await page.route('**/api/v1/deliveries', route => route.fulfill({ json: { success: true, data: delivered ? [delivery] : [] } }));
   await page.route('**/api/v1/deliveries/receipt-test/received', async route => {
     renderedAtReceipt = await page.locator('.delivery-banner').filter({ hasText: title }).isVisible();
@@ -63,10 +64,10 @@ async function fixture(page: Page, options: { failedDelete?: boolean; companion?
       if (failDelete) { status = 502; message = '삭제 요청에 실패했습니다.'; } else { factCount = 0; data = { deleted: true }; }
     } else if (path === 'facts/1' && method === 'PATCH') data = { updated: true };
     else if (path === 'sessions') data = [{ session_id: 'session1', session_date: '2026-11-10', transcript: [{ role: 'user', text: '시험용 대화 원문' }] }];
-    else if (path === 'tasks') data = [
+    else if (path === 'tasks') data = taskPage(new URL(route.request().url()), [
       { task_id: 1, title: '날짜만 있는 시험 일정', due_date: '2099-11-10', due_time: null, timezone: 'Asia/Seoul', scheduled_at: null, time_precision: 'date', status: 'pending', revision: 1 },
       { task_id: 2, title: '지난 시험 일정', due_date: '2001-11-10', due_time: null, timezone: 'Asia/Seoul', scheduled_at: null, time_precision: 'date', status: 'pending', revision: 1 },
-    ];
+    ]);
     else if (path === 'tasks/1' && method === 'PATCH') data = route.request().postDataJSON();
     else if (path === 'device') data = { device_id: 'test-device', name: '시험 로봇', online: false, last_seen_at: '2026-11-10T01:00:00Z', applied_settings_version: 1, revision: 1 };
     else if (path === 'settings') {
@@ -99,7 +100,7 @@ test('login, mobile navigation, date-only and unsupported states', async ({ page
   await expect(page.getByRole('button', { name: '조회된 전체' })).toHaveCount(0);
   await expect(page.getByText('예정·미정')).toHaveCount(0);
   await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.getByText('알림이 없습니다.')).toBeVisible();
+  await expect(page.getByText('예정 알림 없음')).toBeVisible();
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.getByText('설정 연결 준비 중', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -207,7 +208,7 @@ test('task edits persist; delete can cancel, fail, retry and remove the actual r
   await page.setViewportSize({width:320,height:720});
   let row:any={task_id:1,title:'수정 전 할 일',due_date:'2099-11-16',due_time:null,scheduled_at:null,time_precision:'date',timezone:'Asia/Seoul',status:'pending',revision:0};
   let failDelete=true, deleteCalls=0;
-  await page.route('**/api/v1/tasks', route => route.fulfill({json:{success:true,data:row?[row]:[]}}));
+  await page.route(/\/api\/v1\/tasks(?:\?.*)?$/, route => route.fulfill({json:{success:true,data:taskPage(new URL(route.request().url()),row?[row]:[])}}));
   await page.route('**/api/v1/tasks/1', route => {
     const body=route.request().postDataJSON(); expect(body.revision).toBe(row.revision);
     if (route.request().method()==='PATCH') {row={...row,...body,revision:row.revision+1}; return route.fulfill({json:{success:true,data:row}});}
@@ -303,21 +304,23 @@ test('memory date list expands newest-first results and supports an inclusive da
   await expect(page.getByText('시험용 대화 원문')).toBeVisible();
 });
 
-test('legacy server without deliveries keeps upcoming task reminders and expiration', async ({ page }) => {
-  await page.clock.install({ time: new Date('2026-11-10T03:00:00Z') });
+test('server without deliveries keeps upcoming reminders separate from overdue management', async ({ page }) => {
+  const serverNow = new Date('2026-11-10T03:00:00Z');
+  await page.clock.install({ time: serverNow });
   await fixture(page, { prototype: true, companion: false });
   const base = { due_time: null, scheduled_at: null, status: 'pending', timezone: 'Asia/Seoul' };
-  await page.route('**/api/v1/tasks', route => route.fulfill({ json: { success: true, data: [
+  await page.route(/\/api\/v1\/tasks(?:\?.*)?$/, route => route.fulfill({ json: { success: true, data: taskPage(new URL(route.request().url()), [
     { ...base, task_id: 1, title: '다가오는 약속', due_date: '2026-11-10', due_time: '12:01', scheduled_at: '2026-11-10T12:01:00+09:00' },
     { ...base, task_id: 2, title: '날짜만 정한 일정', due_date: '2026-11-12' },
     { ...base, task_id: 3, title: '먼 일정', due_date: '2026-11-13' },
     { ...base, task_id: 4, title: '날짜 없는 계획', due_date: null },
     { ...base, task_id: 5, title: '지난 일정', due_date: '2026-11-09' },
     { ...base, task_id: 6, title: '완료 일정', due_date: '2026-11-11', status: 'completed' },
-  ] } }));
+  ], serverNow) } }));
   await page.goto('/');
   await page.getByRole('button', { name: '할 일', exact: true }).click();
   await expect(page.getByRole('region', { name: '예정된 할 일' }).locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정', '먼 일정']);
+  await expect(page.getByRole('region', { name: '기한 지난 할 일' }).locator('article h3')).toHaveText(['지난 일정']);
   await page.getByRole('button', { name: '알림', exact: true }).click();
   await expect(page.locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정']);
   await expect(page.locator('.notice')).toHaveCount(0);

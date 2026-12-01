@@ -1,5 +1,7 @@
 export interface Profile { userId: string; userName: string; robotName: string | null }
 export interface Capabilities {
+  taskNotices?: boolean;
+  webPush?: boolean;
   taskProcessing?: boolean;
   profileEdit?: boolean;
   memoryPending?: boolean;

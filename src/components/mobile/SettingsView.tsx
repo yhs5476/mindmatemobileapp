@@ -11,6 +11,7 @@ import { ExhibitionReminders } from './ExhibitionReminders';
 import { FrequencyPicker } from './FrequencyPicker';
 import { VoiceLibrary } from './VoiceLibrary';
 import { VoicePicker } from './VoicePicker';
+import { PushSettings } from './PushSettings';
 import { emptyWeek, normalizeSettings, withWeek } from '../../utils/schedule';
 
 export function SettingsView({ caps, profile, logout, refreshCapabilities, defaultAvailable, changeAccount }: { caps: Capabilities; profile: Profile; logout: () => Promise<void>; refreshCapabilities: () => void; defaultAvailable: boolean; changeAccount: (credentials?: { userId: string; apiKey: string }) => Promise<void> }) {
@@ -81,6 +82,7 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
       libraryChange={voiceLibraryChange} saved={() => setVoiceSelectionChange(v => v + 1)}/>}
     {caps.voices && <VoiceLibrary selectionChange={voiceSelectionChange} libraryChanged={() => setVoiceLibraryChange(v => v + 1)}/>}
     {caps.exhibitionReminders && <ExhibitionReminders/>}
+    <PushSettings enabled={!!caps.webPush}/>
     <UsageHistory enabled={!!caps.usage}/>
     <article className="card">
       <h2>내 로봇</h2>

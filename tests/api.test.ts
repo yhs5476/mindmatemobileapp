@@ -11,12 +11,38 @@ const schema = { paths: {
   '/users/{user_id}/facts': { get: {} }, '/users/{user_id}/sessions': { get: {} },
   '/users/{user_id}/usage-sessions': { get: {} },
   '/users/{user_id}/facts/{memory_id}': { delete: {}, patch: {} },
-  '/users/{user_id}/future-tasks': { get: {} }, '/users/{user_id}/future-tasks/{task_id}': { patch: {}, delete: {} },
+  '/users/{user_id}/future-tasks': { get: { parameters: [
+    { name: 'bucket', in: 'query', schema: { enum: ['all', 'pending_upcoming', 'pending_overdue'] } },
+    { name: 'offset', in: 'query', schema: { type: 'integer' } },
+  ] } }, '/users/{user_id}/future-tasks/{task_id}': { patch: {}, delete: {} },
   '/users/{user_id}/sessions/{session_id}/extract': { post: {} },
   '/users/{user_id}/device': { get: {}, delete: {} }, '/users/{user_id}/device/pair': { post: {} },
   '/users/{user_id}/proactive-settings': { get: {}, put: {} }, '/users/{user_id}/reminder-deliveries': { get: {} },
 } };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+
+test('task management pages keep upcoming and overdue queries separate and account scoped', async () => harness(async ({ call, cookie, calls }) => {
+  for (const bucket of ['pending_upcoming', 'pending_overdue']) {
+    assert.equal((await call('tasks?bucket=' + bucket + '&limit=100&offset=100&user_id=b', 'GET', undefined, cookie)).status, 200);
+    assert.equal(calls.at(-1)?.path, '/users/a/future-tasks?bucket=' + bucket + '&limit=100&offset=100');
+  }
+  assert.equal((await call('tasks', 'GET', undefined, cookie)).status, 200);
+  assert.equal(calls.at(-1)?.path, '/users/a/future-tasks?limit=500');
+}));
+test('task pagination rejects invalid buckets, unbounded sizes, and malformed offsets', async () => harness(async ({ call, cookie, calls }) => {
+  for (const query of ['bucket=all', 'bucket=pending_upcoming&limit=501', 'bucket=pending_overdue&offset=-1', 'bucket=pending_overdue&offset=1.5', 'bucket=pending_overdue&offset=1&offset=2']) {
+    const before = calls.length;
+    assert.equal((await call('tasks?' + query, 'GET', undefined, cookie)).status, 400);
+    assert.equal(calls.length, before);
+  }
+}));
+test('old server without bucket parameters cannot silently misclassify task pages', async () => harness(async ({ call, cookie, calls }) => {
+  const response = await call('tasks?bucket=pending_overdue&offset=0', 'GET', undefined, cookie);
+  assert.equal(response.status, 501);
+  assert.equal(calls.some(c => c.path.includes('future-tasks?bucket')), false);
+  assert.equal((await call('tasks', 'GET', undefined, cookie)).status, 200);
+  assert.equal(calls.at(-1)?.path, '/users/a/future-tasks?limit=500');
+}, { oldTaskPages: true }));
 
 test('delivery receipt uses cookie identity and never accepts a task delete instruction', async () => harness(async ({ call, calls, cookie }) => {
   const result = await call('deliveries/test-delivery/received', 'POST', { userId: 'b', task_id: 999 }, cookie);
@@ -26,7 +52,7 @@ test('delivery receipt uses cookie identity and never accepts a task delete inst
   assert.equal(calls.at(-1)?.body, undefined);
   assert.equal((await call('deliveries/test-delivery/received', 'POST')).status, 401);
 }, { contract: true }));
-async function harness(run: (h: { call: (path: string, method?: string, body?: unknown, cookie?: string, headers?: Record<string,string>) => Promise<Response>; calls: { path: string; method: string; key: string | null; body: any }[]; cookie: string }) => Promise<void>, overrides: { fail?: string; contract?: boolean; schemaFail?: boolean; maliciousProfile?: boolean; editMissing?: boolean; prototype?: boolean } = {}) {
+async function harness(run: (h: { call: (path: string, method?: string, body?: unknown, cookie?: string, headers?: Record<string,string>) => Promise<Response>; calls: { path: string; method: string; key: string | null; body: any }[]; cookie: string }) => Promise<void>, overrides: { fail?: string; contract?: boolean; schemaFail?: boolean; maliciousProfile?: boolean; editMissing?: boolean; prototype?: boolean; oldTaskPages?: boolean } = {}) {
   const calls: { path: string; method: string; key: string | null; body: any }[] = [];
   const transport: typeof fetch = async (input, init) => {
     const url = new URL(String(input)); const method = init?.method ?? 'GET'; const key = new Headers(init?.headers).get('X-API-Key');
@@ -35,6 +61,7 @@ async function harness(run: (h: { call: (path: string, method?: string, body?: u
     if (url.pathname === '/openapi.json') {
       if (overrides.schemaFail) throw new Error('network');
       const copy = structuredClone(schema);
+      if (overrides.oldTaskPages) copy.paths['/users/{user_id}/future-tasks'].get.parameters = [];
       if (overrides.editMissing) delete (copy.paths['/users/{user_id}/facts/{memory_id}'] as any).patch;
       return json(copy);
     }

@@ -15,7 +15,7 @@ if (process.env.NODE_ENV !== 'production') {
   const vite = await createServer({ server: { middlewareMode: true, hmr: { server: httpServer } }, appType: 'spa' });
   app.use(vite.middlewares);
 } else {
-  app.use(express.static(path.resolve('dist'), { setHeaders(res, file) { if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  app.use(express.static(path.resolve('dist'), { setHeaders(res, file) { if (file.endsWith('.html') || file.endsWith('mindmate-push-sw.js')) res.setHeader('Cache-Control', 'no-cache'); } }));
   app.get('*', (_req, res) => res.sendFile(path.resolve('dist/index.html')));
 }
 httpServer.listen(port, host, () => console.log('MindMate mobile: http://' + host + ':' + port));

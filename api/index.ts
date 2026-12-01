@@ -3,6 +3,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { mountVoiceRoutes } from './voice-routes';
 import { registerExhibitionRoutes } from './exhibition';
 import { taskProcessingStatus } from './task-processing';
+import { registerPushRoutes } from './push';
+import { registerTaskNoticeRoutes } from './task-notices';
 
 type Session = { userId: string; apiKey: string; expires: number; previewBinding?: string };
 type Options = { baseUrl?: string; secret?: string; fetch?: typeof fetch; secureCookie?: boolean; companionContract?: boolean; prototypeAccount?: { userId: string; apiKey: string } | null };
@@ -119,11 +121,16 @@ export function createApi(options: Options = {}) {
       schema = schemaCache.value;
     } catch { schema = null; }
     const has = (p: string, m: string) => !!schema?.paths?.[p]?.[m];
+    const taskParameters = schema?.paths?.['/users/{user_id}/future-tasks']?.get?.parameters;
+    const taskPages = Array.isArray(taskParameters) && taskParameters.some((p: any) => p.in === 'query' && p.name === 'offset') &&
+      taskParameters.some((p: any) => p.in === 'query' && p.name === 'bucket' && Array.isArray(p.schema?.enum) && ['pending_upcoming', 'pending_overdue'].every(v => p.schema.enum.includes(v)));
     return {
       schemaAvailable: !!schema?.paths,
       profileEdit: has('/users/{user_id}/profile', 'get') && has('/users/{user_id}/profile', 'patch'),
       memoryPending: has('/users/{user_id}/memory-pending/status', 'get'),
       taskProcessing: has('/users/{user_id}/task-processing/status', 'get'),
+      taskNotices: has('/users/{user_id}/task-notices', 'get') && has('/users/{user_id}/task-notices/{notice_id}/seen', 'post') && has('/users/{user_id}/task-notices/{notice_id}/dismiss', 'post'),
+      webPush: has('/users/{user_id}/push-config', 'get') && has('/users/{user_id}/push-subscriptions', 'post') && has('/users/{user_id}/push-subscriptions', 'delete') && has('/users/{user_id}/push-subscription-status', 'post'),
       exhibitionReminders: has('/users/{user_id}/exhibition/reminders', 'get') && has('/users/{user_id}/exhibition/reminders', 'post'),
       voices: has('/users/{user_id}/voices', 'get') && has('/users/{user_id}/voices', 'post') &&
         has('/users/{user_id}/voices/{voice_id}', 'patch') && has('/users/{user_id}/voices/{voice_id}', 'delete') &&
@@ -134,6 +141,7 @@ export function createApi(options: Options = {}) {
       facts: has('/users/{user_id}/facts', 'get'), sessions: has('/users/{user_id}/sessions', 'get'),
       factEdit: has('/users/{user_id}/facts/{memory_id}', 'patch'), factDelete: has('/users/{user_id}/facts/{memory_id}', 'delete'),
       tasks: has('/users/{user_id}/future-tasks', 'get'),
+      taskPages,
       usage: has('/users/{user_id}/usage-sessions', 'get'),
       taskEdit: companion && has('/users/{user_id}/future-tasks/{task_id}', 'patch'),
       taskDelete: companion && has('/users/{user_id}/future-tasks/{task_id}', 'delete'),
@@ -210,6 +218,9 @@ export function createApi(options: Options = {}) {
     fetchPreview: (s, handle, signal) => upstream(s, userPath(s) + '/inference/tts/voices/previews/' + handle,
       'GET', undefined, 15000, 'audio/wav', signal, s.previewBinding) });
   registerExhibitionRoutes(app, { route, remote, userPath, requireCapability, invalid, ok });
+  registerTaskNoticeRoutes(app, { route, remote, userPath, requireCapability, invalid, ok });
+  registerPushRoutes(app, { route, remote, userPath, requireCapability, invalid, ok,
+    invalidResponse: () => new ApiError(502, 'INVALID_RESPONSE', '알림 서버 응답 확인 실패') });
   app.get('/api/v1/capabilities', route(async (_req, res) => ok(res, await capabilities())));
   const editableProfile = (s: Session, data: any) => {
     const fields = ['user_name', 'robot_name', 'persona'] as const;
@@ -265,9 +276,17 @@ export function createApi(options: Options = {}) {
     return ok(res, data);
   }));
   for (const [local, upstream] of [['facts', 'facts?include_expired=true'], ['sessions', 'sessions'], ['tasks', 'future-tasks?limit=500']] as const) {
-    app.get('/api/v1/' + local, route(async (_req, res) => {
+    app.get('/api/v1/' + local, route(async (req, res) => {
       const s = res.locals.session as Session;
-      const data = await remote(s, userPath(s) + '/' + upstream);
+      let path: string = upstream;
+      if (local === 'tasks' && (req.query.bucket !== undefined || req.query.offset !== undefined || req.query.limit !== undefined)) {
+        const { bucket, offset = '0', limit = '100' } = req.query;
+        if ((bucket !== 'pending_upcoming' && bucket !== 'pending_overdue') || typeof offset !== 'string' || !/^(0|[1-9]\d{0,8})$/.test(offset) ||
+            typeof limit !== 'string' || !/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 500) throw invalid();
+        await requireCapability('taskPages');
+        path = 'future-tasks?bucket=' + bucket + '&limit=' + Number(limit) + '&offset=' + Number(offset);
+      }
+      const data = await remote(s, userPath(s) + '/' + path);
       if (!Array.isArray(data) || data.some(row => !row || typeof row !== 'object' || (row.user_id !== undefined && row.user_id !== s.userId))) {
         throw new ApiError(502, 'INVALID_RESPONSE', '목록 응답을 확인하지 못했습니다.');
       }
