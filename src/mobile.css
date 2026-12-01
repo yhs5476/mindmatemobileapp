@@ -57,7 +57,7 @@ textarea { resize: vertical; }
 .empty svg { margin: 0 auto 14px; color: #94a78f; }
 .icon-button { width: 44px; flex: 0 0 44px; padding: 8px; }
 .app-nav { position: fixed; z-index: 20; bottom: 0; left: 0; right: 0; background: #fffffff2; backdrop-filter: blur(14px); border-top: 1px solid #e8e2d8; padding-bottom: env(safe-area-inset-bottom); }
-.app-nav > div { max-width: 660px; margin: auto; display: grid; grid-template-columns: repeat(4,1fr); }
+.app-nav > div { max-width: 660px; margin: auto; display: grid; grid-template-columns: repeat(3,1fr); }
 .app-nav button { flex-direction: column; gap: 5px; border: 0; border-radius: 0; background: transparent; color: #8a8377; font-size: 11px; min-height: 68px; }
 .app-nav button[aria-current="page"] { color: #286b4b; background: #f0f5ef; }
 .login { padding-top: 26px; }
@@ -131,5 +131,4 @@ fieldset { border: 0; padding: 0; }
 .schedule-summary li { display: flex; gap: 14px; padding: 7px 0; border-bottom: 1px solid #eee; }
 .schedule-summary li span { min-width: 0; overflow-wrap: anywhere; }
 .schedule-save { margin-top: 16px; }
-.delivery-banner { border: 2px solid #247f68; background: #f0faf5; margin-bottom: 16px; }
 .usage-entry { border-top: 1px solid #e5e1d8; padding-top: 14px; margin-top: 14px; }

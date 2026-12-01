@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createApi } from '../api/index';
-import { dateInZone, taskExpired, taskWhen, tomorrowInZone, alarmDue, visibleTasks } from '../src/utils/dates';
+import { dateInZone, taskWhen, tomorrowInZone } from '../src/utils/dates';
 import type { Task } from '../src/mobile-types';
 
 const schema = { paths: {
@@ -260,8 +260,7 @@ test('date helpers use local calendar and preserve unknown time', () => {
   const now = new Date('2026-11-09T16:00:00Z');
   assert.equal(dateInZone(now, 'Asia/Seoul'), '2026-11-10');
   const t = { status: 'pending', due_date: '2026-11-10', due_time: null, scheduled_at: null, timezone: 'Asia/Seoul' } as Task;
-  assert.equal(taskExpired(t, now), false); assert.equal(taskWhen(t), '2026-11-10');
-  assert.equal(taskExpired({ ...t, due_date: '2026-11-09' }, now), true);
+  assert.equal(taskWhen(t), '2026-11-10');
   assert.equal(dateInZone(new Date(tomorrowInZone('Asia/Seoul', now)), 'Asia/Seoul'), '2026-11-11');
 });
 
@@ -293,41 +292,6 @@ test('Vercel internal rewrite preserves authentication and routing', async () =>
   assert.equal(bad.status, 400);
 }));
 
-
-test('alarm window starts exactly 48 hours before a timed task and excludes elapsed/completed tasks', () => {
-  const now = new Date('2026-11-10T03:00:00Z');
-  const t = { task_id: 1, status: 'pending', due_date: '2026-11-12', due_time: '12:00', scheduled_at: '2026-11-12T12:00:00+09:00', timezone: 'Asia/Seoul' } as Task;
-  assert.equal(alarmDue(t, now), true);
-  assert.equal(alarmDue(t, new Date(+now - 1)), false);
-  assert.equal(alarmDue(t, new Date(t.scheduled_at!)), false);
-  assert.equal(alarmDue({ ...t, status: 'completed' }, now), false);
-  assert.equal(alarmDue({ ...t, status: 'cancelled' }, now), false);
-  assert.equal(alarmDue({ ...t, scheduled_at: null }, now), false);
-});
-
-test('date-only alarms use the task local date through its end without inventing a time', () => {
-  const t = { status: 'pending', due_date: '2026-11-12', due_time: null, scheduled_at: null, timezone: 'Asia/Seoul' } as Task;
-  assert.equal(alarmDue(t, new Date('2026-11-09T14:59:59Z')), false);
-  assert.equal(alarmDue(t, new Date('2026-11-09T15:00:00Z')), true);
-  assert.equal(alarmDue(t, new Date('2026-11-12T14:59:59Z')), true);
-  assert.equal(alarmDue(t, new Date('2026-11-12T15:00:00Z')), false);
-  assert.equal(taskWhen(t), '2026-11-12');
-});
-
-test('actual task list excludes undated and past entries without reinterpreting old relative quotes', () => {
-  const now = new Date('2026-11-10T03:00:00Z');
-  const base = { status: 'pending', timezone: 'Asia/Seoul', due_date: null, due_time: null, scheduled_at: null } as Task;
-  const week = { ...base, task_id: 2, source_quote: '다음 주에 발표 자료 준비할 거야' };
-  const rows = visibleTasks([
-    { ...base, task_id: 1, title: '막연한 계획', source_quote: '언젠가 운동해야겠어' },
-    week,
-    { ...base, task_id: 3, due_date: '2026-11-09' },
-    { ...base, task_id: 4, due_date: '2026-11-11' },
-    { ...base, task_id: 5, title: '다음 주라는 제목만 있는 계획' },
-  ], now);
-  assert.deepEqual(rows.map(t => t.task_id), [4]);
-  assert.equal(alarmDue(week, now), false);
-});
 
 // Weekly hourly settings: server remains the source of truth.
 import { emptyWeek, effectiveWindows, normalizeSettings } from '../src/utils/schedule';

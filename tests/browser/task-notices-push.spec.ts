@@ -17,10 +17,12 @@ async function fixture(page: Page, options: { deny?: boolean; notices?: boolean;
     class NotificationMock { static permission = 'default'; static async requestPermission() { state.permissions++; NotificationMock.permission = deny ? 'denied' : 'granted'; return NotificationMock.permission; } }
     Object.defineProperty(window, 'Notification', { value: NotificationMock, configurable: true });
     Object.defineProperty(window, 'PushManager', { value: class {}, configurable: true });
+    const events = new EventTarget();
     Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: {
       getRegistration: async () => state.registered ? registration : null,
       register: async () => { state.registered = true; return registration; },
-      addEventListener() {}, removeEventListener() {},
+      addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
+      dispatchEvent: events.dispatchEvent.bind(events),
     } });
   }, { pub, auth, subscribed: !!options.subscribed, deny: !!options.deny, cleanupFails: !!options.cleanupFails });
   await page.route('**/api/v1/**', async route => {
@@ -101,18 +103,23 @@ test('push cleanup failures do not prevent clearing the signed-in account', asyn
   await expect(page.getByText('계정 연결 해제 · 기기 알림 해제 여부 확인 필요', { exact: true })).toBeVisible();
   expect(writes.slice(-2)).toEqual(['push/subscriptions', 'auth/logout']);
 });
-test('mobile fallback display and dismiss never complete the task and do not repeat the banner after reload', async ({ page }, info) => {
-  const { writes } = await fixture(page, { notices: true }); await page.goto('/');
-  const card = page.getByRole('article', { name: '모바일 일정 알림', exact: true });
-  await expect(card.getByRole('heading', { name: '시험 일정' })).toBeVisible();
-  await expect.poll(() => writes.includes('task-notices/' + id + '/seen')).toBe(true);
-  await card.getByRole('button', { name: '알림 닫기', exact: true }).click();
-  await expect(card).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('button', { name: '알림', exact: true })).toBeVisible();
+test('push links open tasks, including old links, without fetching an in-app notice feed', async ({ page }) => {
+  const { writes } = await fixture(page, { notices: true });
+  const feeds: string[] = [];
+  page.on('request', req => {
+    if (/\/api\/v1\/(deliveries|task-notices)(?:[/?]|$)/.test(req.url())) feeds.push(req.url());
+  });
+  for (const fragment of ['tasks', 'notifications']) {
+    await page.goto('/?entry=' + fragment + '#' + fragment);
+    await expect(page.getByRole('heading', { name: '할 일', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation').getByRole('button')).toHaveText(['기억', '할 일', '설정']);
+  }
+  for (const type of ['mindmate:open-tasks', 'mindmate:open-notifications']) {
+    await page.getByRole('button', { name: '기억', exact: true }).click();
+    await page.evaluate(type => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type } })), type);
+    await expect(page.getByRole('heading', { name: '할 일', exact: true })).toBeVisible();
+  }
   await expect(page.getByRole('article', { name: '모바일 일정 알림', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.getByRole('article', { name: '모바일 일정 알림', exact: true }).getByText('닫은 알림')).toBeVisible();
-  await page.screenshot({ path: 'artifacts/t113-notices-' + info.project.name + '.png', fullPage: true });
-  expect(writes.some(p => /^tasks\//.test(p))).toBe(false);
+  expect(feeds).toEqual([]);
+  expect(writes).toEqual([]);
 });

@@ -10,7 +10,7 @@ self.addEventListener('push', event => {
     body: '확인할 일정이 있습니다.',
     icon: '/icon-192.png', badge: '/icon-192.png',
     tag: 'mindmate-' + id, renotify: false,
-    data: { view: 'notifications' },
+    data: { view: 'tasks' },
   }));
 });
 self.addEventListener('notificationclick', event => {
@@ -21,8 +21,8 @@ self.addEventListener('notificationclick', event => {
       try { return new URL(client.url).origin === self.location.origin; } catch { return false; }
     });
     if (target) {
-      target.postMessage({ type: 'mindmate:open-notifications' });
+      target.postMessage({ type: 'mindmate:open-tasks' });
       await target.focus();
-    } else await self.clients.openWindow('/#notifications');
+    } else await self.clients.openWindow('/#tasks');
   })());
 });

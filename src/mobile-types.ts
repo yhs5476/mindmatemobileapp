@@ -53,9 +53,3 @@ export interface ProactiveSettings {
   pause_until: string | null; settings_version: number; applied_settings_version: number | null;
 }
 export interface WeeklyDay { day: number; enabled: boolean; hours: number[] }
-export interface Delivery {
-  delivery_id: string; task_id: number | null; original_task_id?: number; title: string;
-  status: 'preparing' | 'playing' | 'completed' | 'interrupted' | 'failed' | 'unknown' | 'expired' | 'deferred';
-  occurred_at: string; reason: string | null;
-  mobile_received_at?: string | null; task_deleted_at?: string | null;
-}

@@ -31,7 +31,7 @@ test('push worker ignores private content and URLs, has no cache/fetch intercept
   assert.equal(w.notices[0].renotify, false);
   assert.ok(!JSON.stringify(w.notices).includes('private'));
   await w.fire('notificationclick', { notification: { close() {}, data: { url: 'https://evil.example' } } });
-  assert.deepEqual(w.opened, ['/#notifications']);
+  assert.deepEqual(w.opened, ['/#tasks']);
 });
 test('push handles malformed payload with generic notice and focuses only own origin', async () => {
   const received: unknown[] = []; let focused = 0;
@@ -40,7 +40,7 @@ test('push handles malformed payload with generic notice and focuses only own or
   await w.fire('push', { data: { json() { throw new Error('invalid JSON'); } } });
   assert.equal(w.notices[0].tag, 'mindmate-pending');
   await w.fire('notificationclick', { notification: { close() {} } });
-  assert.equal(focused, 1); assert.equal((received[0] as any).type, 'mindmate:open-notifications');
+  assert.equal(focused, 1); assert.equal((received[0] as any).type, 'mindmate:open-tasks');
   assert.deepEqual(w.opened, []);
 });
 test('VAPID public key accepts only an uncompressed P-256 key', () => {

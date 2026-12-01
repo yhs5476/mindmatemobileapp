@@ -8,37 +8,8 @@ export function timestamp(value: string | null) {
   const date = new Date(value);
   return Number.isNaN(+date) ? '시각 확인 필요' : new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
-export function taskExpired(task: Task, now = new Date()) {
-  if (task.status === 'expired') return true;
-  if (task.status !== 'pending') return false;
-  if (task.scheduled_at) return Number.isFinite(Date.parse(task.scheduled_at)) && Date.parse(task.scheduled_at) <= +now;
-  if (task.due_date) {
-    try { return task.due_date < dateInZone(now, task.timezone); } catch { return false; }
-  }
-  return false;
-}
 export function taskWhen(task: Task) {
   return (task.due_date || '') + (task.due_time ? ' · ' + task.due_time.slice(0, 5) : '');
-}
-export function visibleTasks(tasks: Task[], now: Date) {
-  // Raw relative quotes (e.g. "next week") need their original conversation date.
-  // The current API cannot resolve ranges; never reinterpret old quotes as today.
-  return tasks.filter(t => t.status === 'pending' && !!t.due_date && !taskExpired(t, now))
-    .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999') || (a.due_time || '99').localeCompare(b.due_time || '99') || a.task_id - b.task_id);
-}
-export function alarmDue(task: Task, now: Date) {
-  if (task.status !== 'pending' || !task.due_date || taskExpired(task, now)) return false;
-  if (task.scheduled_at) {
-    const due = Date.parse(task.scheduled_at);
-    return Number.isFinite(due) && due > +now && due - +now <= 48 * 60 * 60 * 1000;
-  }
-  // A known time without a valid timestamp must be resolved by the server.
-  if (task.due_time) return false;
-  try {
-    const today = dateInZone(now, task.timezone);
-    const days = (Date.parse(task.due_date) - Date.parse(today)) / 86400000;
-    return days >= 0 && days <= 2;
-  } catch { return false; }
 }
 // Find the next local calendar-day boundary, including timezone/DST changes.
 export function tomorrowInZone(timezone: string, now = new Date()) {

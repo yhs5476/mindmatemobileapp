@@ -5,16 +5,13 @@ import type { Capabilities, Task } from '../../mobile-types';
 import { taskWhen } from '../../utils/dates';
 import { Modal, ResourceState } from './Common';
 import { useTaskManagement } from './useTaskManagement';
-import { useDeliveries } from './Deliveries';
 import { TaskProcessing } from './TaskProcessing';
 export function TaskView({ caps }: { caps: Capabilities }) {
   const { upcoming, overdue, reload } = useTaskManagement();
   const [edit, setEdit] = useState<Task | null>(null);
   const [editMode, setEditMode] = useState<'edit' | 'reschedule'>('edit');
   const [original, setOriginal] = useState<Task | null>(null);
-  const [complete, setComplete] = useState<Task | null>(null);
   const [remove, setRemove] = useState<Task | null>(null);
-  const deliveries = useDeliveries();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -29,16 +26,7 @@ export function TaskView({ caps }: { caps: Capabilities }) {
     setBusy(true); setError('');
     try {
       await request('tasks/' + edit.task_id, { method: 'PATCH', body: { ...edit, due_time: edit.due_time?.slice(0, 5) || null } });
-      setEdit(null); setNotice(editMode === 'reschedule' ? '연기 완료' : '저장 완료'); reload(); deliveries.reload();
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  const completeTask = async () => {
-    if (!complete || busy) return;
-    setBusy(true); setError('');
-    try {
-      await request('tasks/' + complete.task_id, { method: 'PATCH', body: { ...complete,
-        due_time: complete.due_time?.slice(0, 5) || null, status: 'completed' } });
-      setComplete(null); setNotice('완료 처리됨'); reload(); deliveries.reload();
+      setEdit(null); setNotice(editMode === 'reschedule' ? '연기 완료' : '저장 완료'); reload();
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
   const deleteTask = async () => {
@@ -46,7 +34,7 @@ export function TaskView({ caps }: { caps: Capabilities }) {
     setBusy(true); setError('');
     try {
       await request('tasks/' + remove.task_id, { method: 'DELETE', body: { confirm: true, revision: remove.revision } });
-      setRemove(null); setNotice('삭제 완료'); reload(); deliveries.reload();
+      setRemove(null); setNotice('삭제 완료'); reload();
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
   return <section>
@@ -62,9 +50,7 @@ export function TaskView({ caps }: { caps: Capabilities }) {
       {(group.data ?? []).map(t => <article className="card" key={t.task_id}>
       <h3>{t.title}</h3><p>{taskWhen(t)}</p>
       {t.reminder_not_before && <p className="muted small">알림 시작: {new Date(t.reminder_not_before).toLocaleString('ko-KR', { timeZone: t.timezone })}</p>}
-      {t.delete_after_delivery && <small>시험용 · PC 재생 완료와 앱 표시 확인 후 삭제</small>}
       <div className="row end wrap">{caps.taskEdit && t.revision !== undefined && <>
-        <button onClick={() => { setComplete(t); setError(''); }}>완료</button>
         <button onClick={() => beginEdit(t, 'reschedule')}>연기</button>
         <button onClick={() => beginEdit(t, 'edit')}>수정</button>
       </>}
@@ -78,17 +64,11 @@ export function TaskView({ caps }: { caps: Capabilities }) {
       <label>날짜<input type="date" value={edit.due_date ?? ''} onChange={e => setEdit({ ...edit, due_date: e.target.value || null, due_time: e.target.value ? edit.due_time : null })}/></label>
       <label>시간 (선택)<input type="time" disabled={!edit.due_date} value={edit.due_time?.slice(0, 5) ?? ''} onChange={e => setEdit({ ...edit, due_time: e.target.value || null })}/></label>
       <p className="muted small">시간대: {edit.timezone}</p>
-      {editMode === 'edit' && <label>상태<select value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value as Task['status'] })}><option value="pending">예정</option><option value="completed">완료</option><option value="cancelled">취소</option></select></label>}
       {error && <div role="alert" className="error"><p>{error}</p><button disabled={busy} onClick={() => { setEdit(null); reload(); }}>닫고 새로고침</button></div>}
       <div className="row end"><button disabled={busy} onClick={() => setEdit(null)}>취소</button><button className="primary" disabled={busy || !edit.title.trim() || !edit.due_date || (editMode === 'reschedule' && !changedDate)} onClick={save}>{busy ? '저장 중…' : '저장'}</button></div>
     </Modal>}
-    {complete && <Modal title="할 일 완료" close={() => setComplete(null)} busy={busy}>
-      <p>{complete.title}</p>
-      {error && <div role="alert" className="error"><p>{error}</p><button disabled={busy} onClick={() => { setComplete(null); reload(); }}>닫고 새로고침</button></div>}
-      <div className="row end"><button disabled={busy} onClick={() => setComplete(null)}>취소</button><button className="primary" disabled={busy} onClick={completeTask}>{busy ? '저장 중…' : '완료'}</button></div>
-    </Modal>}
     {remove && <Modal title="할 일 삭제" close={() => setRemove(null)} busy={busy}>
-      <p>{remove.title}</p><p className="small muted">이 일정을 삭제합니다. 대화 원문과 알림 기록은 유지됩니다.</p>
+      <p>{remove.title}</p><p className="small muted">삭제하면 이 일정의 알림도 중단됩니다. 대화 원문은 유지됩니다.</p>
       {error && <div role="alert" className="error"><p>{error}</p><button disabled={busy} onClick={() => { setRemove(null); reload(); }}>닫고 새로고침</button></div>}
       <div className="row end"><button disabled={busy} onClick={() => setRemove(null)}>취소</button><button className="danger" disabled={busy} onClick={deleteTask}>{busy ? '삭제 중…' : '삭제'}</button></div>
     </Modal>}

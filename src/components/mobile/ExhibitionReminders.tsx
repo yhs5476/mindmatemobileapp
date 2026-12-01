@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { message, request, useResource } from '../../api';
 import { Modal, ResourceState } from './Common';
-import { useDeliveries } from './Deliveries';
 
 type Inventory = {
   enabled: boolean; version: string; used_count: number; outside_window_count: number;
@@ -12,7 +11,6 @@ const path = 'exhibition/reminders';
 
 export function ExhibitionReminders() {
   const inventory = useResource<Inventory>(path);
-  const deliveries = useDeliveries();
   const [operation, setOperation] = useState<Operation | null>(null);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,7 +34,7 @@ export function ExhibitionReminders() {
           ...(operation.action === 'prepare' ? {title: title.trim()} : {}) } });
       setOperation(null);
       setNotice(result.prepared ? '알람 등록 완료' : '알람 초기화 완료');
-      inventory.reload(); deliveries.reload();
+      inventory.reload();
       window.dispatchEvent(new Event('mindmate:tasks-changed'));
     } catch (e) { setError(message(e)); }
     finally { setBusy(false); }

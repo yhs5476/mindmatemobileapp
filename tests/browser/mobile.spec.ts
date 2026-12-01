@@ -1,41 +1,24 @@
 import { test, expect, type Page } from '@playwright/test';
 import { taskPage } from './task-fixtures';
 
-test('delivered reminder appears before receipt; failed receipt preserves task; both receipts remove task and retain history', async ({ page }) => {
+test('a task removed by the robot disappears on refresh without a mobile receipt', async ({ page }) => {
   await fixture(page, { companion: true, prototype: true });
-  const title = '수신 확인 시험 일정';
-  let delivered = false, deleted = false, failReceipt = true, renderedAtReceipt = false;
-  let attempts = 0;
-  const delivery: any = { delivery_id: 'receipt-test', task_id: 9, original_task_id: 9, title, status: 'completed',
-    occurred_at: new Date().toISOString(), reason: null, mobile_received_at: null, task_deleted_at: null };
-  await page.route(/\/api\/v1\/tasks(?:\?.*)?$/, route => route.fulfill({ json: { success: true, data: taskPage(new URL(route.request().url()), deleted ? [] : [{ task_id: 9, title,
-    due_date: '2099-11-16', due_time: null, timezone: 'Asia/Seoul', scheduled_at: null, time_precision: 'date', status: 'pending' }]) } }));
-  await page.route('**/api/v1/deliveries', route => route.fulfill({ json: { success: true, data: delivered ? [delivery] : [] } }));
-  await page.route('**/api/v1/deliveries/receipt-test/received', async route => {
-    renderedAtReceipt = await page.locator('.delivery-banner').filter({ hasText: title }).isVisible();
-    // Publish the attempt after the visibility probe completes.
-    attempts++;
-    if (failReceipt) { await route.fulfill({ status: 502, json: { success: false, message: 'receipt test outage' } }); return; }
-    delivery.mobile_received_at = new Date().toISOString(); delivery.task_deleted_at = new Date().toISOString(); delivery.task_id = null;
-    deleted = true;
-    await route.fulfill({ json: { success: true, data: { received: true } } });
+  await page.clock.install({ time: new Date('2026-12-01T03:00:00Z') });
+  const oldRequests: string[] = [];
+  page.on('request', req => {
+    if (/\/api\/v1\/(deliveries|task-notices)(?:[/?]|$)/.test(req.url())) oldRequests.push(req.method());
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: '할 일', exact: true }).click();
-  await expect(page.locator('article').filter({ hasText: title })).toHaveCount(1);
-  expect(attempts).toBe(0);
-  delivered = true;
-  await expect(page.locator('.delivery-banner')).toContainText(title);
-  await expect.poll(() => attempts).toBeGreaterThan(0);
-  expect(renderedAtReceipt).toBe(true); expect(deleted).toBe(false);
-  await expect(page.locator('article').filter({ hasText: title })).toHaveCount(1);
-  failReceipt = false;
-  await expect.poll(() => deleted, { timeout: 10000 }).toBe(true);
-  await expect(page.locator('article').filter({ hasText: title })).toHaveCount(0);
-  await expect(page.getByText('할 일이 없습니다.')).toBeVisible();
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.locator('article').filter({ hasText: title })).toContainText('할 일 삭제됨');
-  await page.screenshot({ path: 'test-results/receipt-' + test.info().project.name + '.png', fullPage: true });
+  const row = { task_id: 9, title: '도서관 책 반납', due_date: '2026-12-02', due_time: null,
+    scheduled_at: null, timezone: 'Asia/Seoul', status: 'pending' };
+  let rows = [row];
+  await page.route(/\/api\/v1\/tasks(?:\?.*)?$/, route =>
+    route.fulfill({ json: { success: true, data: taskPage(new URL(route.request().url()), rows, new Date('2026-12-01T03:00:00Z')) } }));
+  await page.goto('/#tasks');
+  await expect(page.getByRole('heading', { name: row.title })).toBeVisible();
+  rows = [];
+  await page.clock.fastForward(5100);
+  await expect(page.getByText('할 일이 없습니다.', { exact: true })).toBeVisible();
+  expect(oldRequests).toEqual([]);
 });
 const caps = { schemaAvailable: true, facts: true, sessions: true, factEdit: true, factDelete: true, tasks: true, taskEdit: false, device: false, pair: false, settings: false, deliveries: false, extract: true };
 async function fixture(page: Page, options: { failedDelete?: boolean; companion?: boolean; failedLogin?: boolean; delayFacts?: boolean; prototype?: boolean; settingsFailure?: number } = {}) {
@@ -99,8 +82,7 @@ test('login, mobile navigation, date-only and unsupported states', async ({ page
   await expect(page.getByRole('region', { name: '기한 지난 할 일' })).toContainText('지난 시험 일정');
   await expect(page.getByRole('button', { name: '조회된 전체' })).toHaveCount(0);
   await expect(page.getByText('예정·미정')).toHaveCount(0);
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.getByText('예정 알림 없음')).toBeVisible();
+  await expect(page.getByRole('navigation').getByRole('button')).toHaveText(['기억', '할 일', '설정']);
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.getByText('설정 연결 준비 중', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -129,7 +111,7 @@ test('login outage stays on login and never shows fake connected UI', async ({ p
   await expect(page.getByRole('alert')).toHaveText('서버에 연결할 수 없습니다.');
   await expect(page.getByRole('navigation')).toHaveCount(0);
 });
-test('companion contract: settings saved remains pending and notifications retain delivery history', async ({ page }) => {
+test('companion contract: saved schedule remains pending until the robot applies it', async ({ page }) => {
   await fixture(page, { companion: true }); await login(page);
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.getByText('오프라인', { exact: true })).toBeVisible();
@@ -137,9 +119,7 @@ test('companion contract: settings saved remains pending and notifications retai
   await page.getByRole('button', { name: '설정 저장', exact: true }).click();
   await expect(page.getByText('서버 저장 완료 · 로봇 반영 상태 별도 확인')).toBeVisible();
   await expect(page.getByText('시간표 적용 대기', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.getByText('시험 알림')).toBeVisible();
-  await expect(page.getByText('재생 중단 · 할 일 유지')).toBeVisible();
+  await expect(page.getByRole('button', { name: '알림', exact: true })).toHaveCount(0);
 });
 test('legacy plaintext credential is purged and narrow viewport does not overflow', async ({ page }) => {
   await fixture(page);
@@ -304,7 +284,7 @@ test('memory date list expands newest-first results and supports an inclusive da
   await expect(page.getByText('시험용 대화 원문')).toBeVisible();
 });
 
-test('server without deliveries keeps upcoming reminders separate from overdue management', async ({ page }) => {
+test('server without deliveries still lists upcoming and overdue tasks', async ({ page }) => {
   const serverNow = new Date('2026-11-10T03:00:00Z');
   await page.clock.install({ time: serverNow });
   await fixture(page, { prototype: true, companion: false });
@@ -321,11 +301,7 @@ test('server without deliveries keeps upcoming reminders separate from overdue m
   await page.getByRole('button', { name: '할 일', exact: true }).click();
   await expect(page.getByRole('region', { name: '예정된 할 일' }).locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정', '먼 일정']);
   await expect(page.getByRole('region', { name: '기한 지난 할 일' }).locator('article h3')).toHaveText(['지난 일정']);
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정']);
-  await expect(page.locator('.notice')).toHaveCount(0);
-  await page.clock.fastForward(60001);
-  await expect(page.locator('article h3')).toHaveText(['날짜만 정한 일정']);
+  await expect(page.getByRole('button', { name: '알림', exact: true })).toHaveCount(0);
 });
 
 

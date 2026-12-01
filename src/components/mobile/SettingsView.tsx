@@ -103,11 +103,11 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
           <label className="check"><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })}/>먼저 말 걸기 사용</label>
           {draft.proactive_frequency && <FrequencyPicker value={draft.proactive_frequency}
             onChange={value => setDraft({ ...draft, proactive_frequency: value })}/>}
-          {!draft.enabled && <p className="small muted">자동 알림 꺼짐</p>}
-          <p className="small muted">시간표는 자동 알림에만 적용</p>
+          {!draft.enabled && <p className="small muted">먼저 말 걸기 꺼짐</p>}
+          <p className="small muted">시간을 정하지 않은 일정은 당일 첫 허용 시간에 푸시 알림</p>
           <label>시간대<input value={draft.timezone} placeholder="Asia/Seoul" onChange={e => setDraft({ ...draft, timezone: e.target.value })}/></label>
           {draft.weekly_schedule ? <WeeklySchedule week={draft.weekly_schedule} disabled={busy} onChange={week => setDraft(withWeek(draft, week))}/> : <div className="notice"><div><p>기존 설정: 분 단위. 새 시간표로 전환 시 시간 선택 초기화. 저장 전까지 기존 설정 유지.</p><button type="button" onClick={() => setDraft(withWeek(draft, emptyWeek()))}>1시간 단위 시간표로 새로 설정</button></div></div>}
-          {!draft.windows.length && <p className="small muted">허용시간 없음 · 자동 알림 비활성</p>}
+          {!draft.windows.length && <p className="small muted">허용 시간 없음</p>}
           {draft.pause_until && <p className="small">일시정지 종료: {timestamp(draft.pause_until)}</p>}
           <div className="row wrap">
             <button type="button" disabled={busy} onClick={() => { try { setDraft({ ...draft, pause_until: tomorrowInZone(draft.timezone) }); } catch { setError('시간대 확인 필요 (예: Asia/Seoul)'); } }}>오늘 잠시 끄기</button>

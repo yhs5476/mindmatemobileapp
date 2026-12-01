@@ -48,10 +48,7 @@ try {
   await page.getByRole('button', { name: '할 일', exact: true }).click();
   await page.locator('article, .card.empty').first().waitFor({ timeout: 30000 });
   const tasks = await page.locator('article').count();
-  stage = 'alarms';
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await page.locator('article, .card.empty').first().waitFor({ timeout: 30000 });
-  const alarms = await page.locator('article').count();
+  assert.deepEqual(await page.getByRole('navigation').getByRole('button').allTextContents(), ['기억', '할 일', '설정']);
   stage = 'settings';
   await page.getByRole('button', { name: '설정', exact: true }).click();
   assert.equal(caps.factEdit, true); assert.equal(caps.taskEdit, true); assert.equal(caps.taskDelete, true);
@@ -106,7 +103,7 @@ try {
   stage = 'logout';
   await page.getByRole('button', { name: '계정 연결 해제' }).click();
   await page.getByRole('heading', { name: '계정 연결', exact: true }).waitFor();
-  console.log(JSON.stringify({ liveBrowser: 'passed', counts: { facts, sessions, tasks, alarms, usage }, viewport: '390x844', productionMutations: 0, privateScreenshots: 0 }));
+  console.log(JSON.stringify({ liveBrowser: 'passed', counts: { facts, sessions, tasks, usage }, viewport: '390x844', productionMutations: 0, privateScreenshots: 0 }));
 } catch {
   console.error(JSON.stringify({ liveBrowser: 'failed', stage }));
   process.exitCode = 1;

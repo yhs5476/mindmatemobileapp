@@ -48,7 +48,7 @@ async function fixture(page: Page, state: { rows: Task[]; failure?: number; now?
   return writes;
 }
 
-test('upcoming is first, overdue stays manageable and is excluded from upcoming alarms', async ({ page }) => {
+test('upcoming and overdue tasks offer edit, postpone and delete', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   const state = { rows: [task(1, { title: '먼 일정', due_date: '2026-12-20' }),
     task(2, { title: '기한 지난 일정', due_date: '2026-11-30' }), task(3, { title: '임박 일정' })] };
@@ -58,32 +58,24 @@ test('upcoming is first, overdue stays manageable and is excluded from upcoming 
   await expect(upcoming.locator('article h3')).toHaveText(['임박 일정', '먼 일정']);
   await expect(overdue.locator('article h3')).toHaveText(['기한 지난 일정']);
   expect(await upcoming.evaluate((element) => element.compareDocumentPosition(document.querySelector('[aria-label="기한 지난 할 일"]')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
-  for (const name of ['완료', '연기', '수정', '삭제']) await expect(overdue.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['연기', '수정', '삭제']) await expect(overdue.getByRole('button', { name, exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole('button', { name: '알림', exact: true }).click();
-  await expect(page.locator('article h3')).toHaveText(['임박 일정']);
+  await expect(page.getByRole('button', { name: '완료', exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 
-test('overdue completion requires confirmation and preserves the task after a conflict', async ({ page }) => {
-  const state = { rows: [task(1, { title: '지난 일 완료', due_date: '2026-11-30' })], failure: 409 };
+test('editing an overdue task keeps it pending and offers no completion action', async ({ page }) => {
+  const state = { rows: [task(1, { title: '반납할 책', due_date: '2026-11-30' })] };
   const writes = await fixture(page, state);
   const card = page.getByRole('region', { name: '기한 지난 할 일' });
-  await card.getByRole('button', { name: '완료', exact: true }).click();
-  await page.getByRole('dialog', { name: '할 일 완료' }).getByRole('button', { name: '취소', exact: true }).click();
-  expect(writes).toEqual([]);
-  await card.getByRole('button', { name: '완료', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '할 일 완료' });
-  await dialog.getByRole('button', { name: '완료', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('다른 곳에서');
+  await card.getByRole('button', { name: '수정', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await dialog.getByLabel('할 일', { exact: true }).fill('도서관 책 반납');
+  await dialog.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(card.getByRole('heading', { name: '도서관 책 반납' })).toBeVisible();
+  expect(writes).toHaveLength(1);
   expect(state.rows[0].status).toBe('pending');
-  await dialog.getByRole('button', { name: '닫고 새로고침' }).click();
-  await expect(card).toContainText('지난 일 완료');
-  state.failure = 0;
-  await card.getByRole('button', { name: '완료', exact: true }).click();
-  await dialog.getByRole('button', { name: '완료', exact: true }).click();
-  await expect(page.getByText('할 일이 없습니다.', { exact: true })).toBeVisible();
-  expect(writes.at(-1)?.body).toMatchObject({ status: 'completed', due_date: '2026-11-30', due_time: null, revision: 4 });
 });
 
 test('date-only overdue rescheduling keeps its draft on failure and never creates midnight', async ({ page }) => {
@@ -141,7 +133,7 @@ test('management respects server buckets when the client clock disagrees', async
   await expect(page.getByRole('region', { name: '기한 지난 할 일' })).toContainText('서버 기한 지남');
 });
 
-test('bucket pagination is independent, retries failed pages and resets both after completion', async ({ page }) => {
+test('bucket pagination is independent, retries failed pages and resets both after deletion', async ({ page }) => {
   const rows = Array.from({ length: 101 }, (_, index) => task(index + 1, { title: `예정 ${index + 1}` }));
   rows.push(...Array.from({ length: 101 }, (_, index) => task(index + 201, { title: `지난 ${index + 1}`, due_date: '2026-11-30' })));
   const state: Parameters<typeof fixture>[1] = { rows };
@@ -171,12 +163,12 @@ test('bucket pagination is independent, retries failed pages and resets both aft
   await page.clock.fastForward(5001);
   await expect.poll(() => reads.length).toBeGreaterThanOrEqual(beforeRefresh + 4);
   expect(reads.slice(beforeRefresh).every(read => read.offset <= 100)).toBe(true);
-  const beforeCompletion = reads.length;
-  await upcoming.locator('article').first().getByRole('button', { name: '완료', exact: true }).click();
-  await page.getByRole('dialog', { name: '할 일 완료' }).getByRole('button', { name: '완료', exact: true }).click();
+  const beforeDelete = reads.length;
+  await upcoming.locator('article').first().getByRole('button', { name: '삭제', exact: true }).click();
+  await page.getByRole('dialog', { name: '할 일 삭제' }).getByRole('button', { name: '삭제', exact: true }).click();
   await expect(upcoming.locator('article')).toHaveCount(100);
   await expect(overdue.locator('article')).toHaveCount(100);
-  expect(reads.slice(beforeCompletion).filter(read => read.offset === 0).map(read => read.bucket)).toEqual(expect.arrayContaining(['pending_upcoming', 'pending_overdue']));
+  expect(reads.slice(beforeDelete).filter(read => read.offset === 0).map(read => read.bucket)).toEqual(expect.arrayContaining(['pending_upcoming', 'pending_overdue']));
 });
 
 test('one failed bucket leaves the other usable without showing an empty overall list', async ({ page }) => {
