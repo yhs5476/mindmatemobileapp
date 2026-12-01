@@ -6,6 +6,8 @@ import { dateInZone, taskExpired, taskWhen, tomorrowInZone, alarmDue, visibleTas
 import type { Task } from '../src/mobile-types';
 
 const schema = { paths: {
+  '/users/{user_id}/profile': { get: {}, patch: {} },
+  '/users/{user_id}/memory-pending/status': { get: {} },
   '/users/{user_id}/facts': { get: {} }, '/users/{user_id}/sessions': { get: {} },
   '/users/{user_id}/usage-sessions': { get: {} },
   '/users/{user_id}/facts/{memory_id}': { delete: {}, patch: {} },
@@ -40,6 +42,12 @@ async function harness(run: (h: { call: (path: string, method?: string, body?: u
     if (key !== 'mk_test_' + uid) return json({ detail: 'PRIVATE ERROR SHOULD NOT LEAK' }, 401);
     if (overrides.fail === method + ' ' + url.pathname) return json({ detail: 'mk_private_key_upstream_stack' }, 500);
     if (url.pathname === '/users/' + uid) return json({ user_id: overrides.maliciousProfile ? 'wrong' : uid, user_name: uid, api_key: 'must-not-be-returned' });
+    if (url.pathname.endsWith('/profile')) {
+      if (method === 'PATCH' && body.expected_version !== 'a'.repeat(64)) return json({}, 409);
+      return json({user_id: uid, user_name: body?.user_name ?? uid, robot_name: body?.robot_name ?? null,
+        persona: body?.persona ?? null, version: 'a'.repeat(64), private_field: true});
+    }
+    if (url.pathname.endsWith('/memory-pending/status')) return json({ pending_count: 6, batch_size: 5, private_field: true });
     if (method === 'GET' && url.pathname.endsWith('/facts')) return json([{ memory_id: 1, user_id: uid, content: 'fixture ' + uid }]);
     if (method === 'GET' && url.pathname.endsWith('/sessions')) return json([]);
     if (method === 'GET' && url.pathname.endsWith('/usage-sessions')) return json({ items: [{ usage_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', user_id: uid, started_at: '2026-11-22T00:00:00Z', duration_seconds: 65, status: 'completed' }], next_cursor: null });
@@ -63,6 +71,26 @@ async function harness(run: (h: { call: (path: string, method?: string, body?: u
   } finally { await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve())); }
 }
 
+test('profile edit preserves revision and uses the signed-in account', async () => harness(async ({ call, cookie, calls }) => {
+  assert.equal((await call('profile/preferences')).status, 401);
+  const path = 'profile/preferences?userId=b';
+  const initial = (await (await call(path, 'GET', undefined, cookie)).json()).data;
+  assert.deepEqual(initial, {user_name:'a', robot_name:null, persona:null, version:'a'.repeat(64)});
+  const edit = {user_name:'호칭', robot_name:'로봇', persona:'존댓말', expected_version:initial.version};
+  const saved = await call(path, 'PATCH', {...edit, user_id:'b', api_key:'ignored'}, cookie);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(calls.at(-1), {path:'/users/a/profile', method:'PATCH', key:'mk_test_a', body:edit});
+  assert.equal((await saved.json()).data.persona, '존댓말');
+  assert.equal((await call(path, 'PATCH', {...edit, expected_version:'b'.repeat(64)}, cookie)).status, 409);
+  assert.equal((await call(path, 'PATCH', {...edit, persona:'  '}, cookie)).status, 400);
+}));
+test('memory progress returns only signed-in queue counts and has no write operation', async () => harness(async ({ call, cookie, calls }) => {
+  assert.equal((await call('memory-pending')).status, 401);
+  assert.deepEqual((await (await call('memory-pending?userId=b','GET',undefined,cookie)).json()).data,
+    {pending_count:6, batch_size:5});
+  assert.equal(calls.at(-1)?.path, '/users/a/memory-pending/status');
+  assert.equal((await call('memory-pending', 'POST', {}, cookie)).status, 404);
+}));
 test('login uses HttpOnly encrypted cookie, never returns API key', async () => harness(async ({ call }) => {
   const res = await call('auth/login', 'POST', { userId: 'b', apiKey: 'mk_test_b' });
   const cookie = res.headers.get('set-cookie')!;

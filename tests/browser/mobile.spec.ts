@@ -95,7 +95,7 @@ test('login, mobile navigation, date-only and unsupported states', async ({ page
   await expect(page.getByText('시험용 대화 원문')).toBeVisible();
   await page.getByRole('button', { name: '할 일', exact: true }).click();
   await expect(page.getByText('2099-11-10')).toBeVisible();
-  await expect(page.getByText('지난 시험 일정')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '기한 지난 할 일' })).toContainText('지난 시험 일정');
   await expect(page.getByRole('button', { name: '조회된 전체' })).toHaveCount(0);
   await expect(page.getByText('예정·미정')).toHaveCount(0);
   await page.getByRole('button', { name: '알림', exact: true }).click();
@@ -132,10 +132,10 @@ test('companion contract: settings saved remains pending and notifications retai
   await fixture(page, { companion: true }); await login(page);
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.getByText('오프라인', { exact: true })).toBeVisible();
-  await expect(page.getByText('로봇 적용 대기', { exact: true })).toBeVisible();
+  await expect(page.getByText('시간표 적용 대기', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '설정 저장', exact: true }).click();
   await expect(page.getByText('서버 저장 완료 · 로봇 반영 상태 별도 확인')).toBeVisible();
-  await expect(page.getByText('로봇 적용 대기', { exact: true })).toBeVisible();
+  await expect(page.getByText('시간표 적용 대기', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '알림', exact: true }).click();
   await expect(page.getByText('시험 알림')).toBeVisible();
   await expect(page.getByText('재생 중단 · 할 일 유지')).toBeVisible();
@@ -161,7 +161,7 @@ test('expired authentication removes private data and returns to login', async (
 test('editing a date-only task does not invent midnight', async ({ page }) => {
   await fixture(page, { companion: true }); await login(page);
   await page.getByRole('button', { name: '할 일', exact: true }).click();
-  await page.getByRole('button', { name: '수정', exact: true }).click();
+  await page.getByRole('region', { name: '예정된 할 일' }).getByRole('button', { name: '수정', exact: true }).click();
   await page.getByLabel('날짜', { exact: true }).fill('2099-11-12');
   const sent = page.waitForRequest(r => r.url().endsWith('/api/v1/tasks/1') && r.method() === 'PATCH');
   await page.getByRole('dialog').getByRole('button', { name: '저장', exact: true }).click();
@@ -317,7 +317,7 @@ test('legacy server without deliveries keeps upcoming task reminders and expirat
   ] } }));
   await page.goto('/');
   await page.getByRole('button', { name: '할 일', exact: true }).click();
-  await expect(page.locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정', '먼 일정']);
+  await expect(page.getByRole('region', { name: '예정된 할 일' }).locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정', '먼 일정']);
   await page.getByRole('button', { name: '알림', exact: true }).click();
   await expect(page.locator('article h3')).toHaveText(['다가오는 약속', '날짜만 정한 일정']);
   await expect(page.locator('.notice')).toHaveCount(0);

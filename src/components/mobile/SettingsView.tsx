@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bot, RefreshCw, LogOut } from 'lucide-react';
 import { useResource, request, message } from '../../api';
 import type { Capabilities, Device, Profile, ProactiveSettings } from '../../mobile-types';
@@ -6,6 +6,11 @@ import { timestamp, tomorrowInZone } from '../../utils/dates';
 import { Modal, ResourceState } from './Common';
 import { WeeklySchedule } from './WeeklySchedule';
 import { UsageHistory } from './UsageHistory';
+import { ProfileEditor } from './ProfileEditor';
+import { ExhibitionReminders } from './ExhibitionReminders';
+import { FrequencyPicker } from './FrequencyPicker';
+import { VoiceLibrary } from './VoiceLibrary';
+import { VoicePicker } from './VoicePicker';
 import { emptyWeek, normalizeSettings, withWeek } from '../../utils/schedule';
 
 export function SettingsView({ caps, profile, logout, refreshCapabilities, defaultAvailable, changeAccount }: { caps: Capabilities; profile: Profile; logout: () => Promise<void>; refreshCapabilities: () => void; defaultAvailable: boolean; changeAccount: (credentials?: { userId: string; apiKey: string }) => Promise<void> }) {
@@ -20,6 +25,8 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
   const [changingAccount, setChangingAccount] = useState(false);
   const [nextUserId, setNextUserId] = useState('');
   const [nextApiKey, setNextApiKey] = useState('');
+  const [voiceLibraryChange, setVoiceLibraryChange] = useState(0);
+  const [voiceSelectionChange, setVoiceSelectionChange] = useState(0);
   const switchTo = async (useDefault = false) => {
     setBusy(true); setError('');
     try { await changeAccount(useDefault ? undefined : { userId: nextUserId.trim(), apiKey: nextApiKey.trim() }); setNextApiKey(''); setChangingAccount(false); }
@@ -43,6 +50,16 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
   const applied = draft && device.data?.applied_settings_version !== null && device.data?.applied_settings_version !== undefined
     ? device.data.applied_settings_version : settings.data?.applied_settings_version;
   const dirty = !!draft && !!settings.data && JSON.stringify(draft) !== JSON.stringify(normalizeSettings(settings.data));
+  const deviceVersion = device.data?.applied_settings_version;
+  const serverVersion = settings.data?.settings_version;
+  const lastDeviceRevision = useRef<number | null>(null);
+  useEffect(() => {
+    if (!dirty && !busy && typeof deviceVersion === 'number' &&
+        typeof serverVersion === 'number' && deviceVersion > serverVersion && lastDeviceRevision.current !== deviceVersion) {
+      lastDeviceRevision.current = deviceVersion;
+      settings.reload();
+    }
+  }, [deviceVersion, serverVersion, dirty, busy, settings.reload]);
   return <section>
     <div className="section-heading"><h1>설정</h1><button className="icon-button" aria-label="연결 기능 다시 확인" onClick={() => { refreshCapabilities(); device.reload(); settings.reload(); }}><RefreshCw size={20}/></button></div>
     {error && <p role="alert" className="error">{error}</p>}
@@ -50,6 +67,7 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
     <article className="card">
       <div className="row"><div className="avatar"><Bot size={24}/></div><div><h2>{profile.userName}</h2></div></div>
       <div className="account-line"><span className="muted">사용자 ID</span><span>{profile.userId}</span></div>
+      {caps.profileEdit && <ProfileEditor onSaved={() => { setNotice('프로필 저장 완료'); refreshCapabilities(); }}/>}
       <div className="row wrap"><button disabled={busy} onClick={() => { setChangingAccount(v => !v); setNextUserId(profile.userId); setNextApiKey(''); }}>계정 변경</button>
       {defaultAvailable && <button disabled={busy} onClick={() => void switchTo(true)}>기본 테스트 계정으로 돌아가기</button>}</div>
       {changingAccount && <form onSubmit={e => { e.preventDefault(); void switchTo(); }}>
@@ -59,6 +77,10 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
       </form>}
       <button disabled={busy} onClick={async () => { setBusy(true); try { await logout(); } catch (e) { setError(message(e)); } finally { setBusy(false); } }}><LogOut size={16}/>계정 연결 해제</button>
     </article>
+    {caps.voices && caps.voiceSettings && <VoicePicker personalPreview={!!caps.personalVoicePreview}
+      libraryChange={voiceLibraryChange} saved={() => setVoiceSelectionChange(v => v + 1)}/>}
+    {caps.voices && <VoiceLibrary selectionChange={voiceSelectionChange} libraryChanged={() => setVoiceLibraryChange(v => v + 1)}/>}
+    {caps.exhibitionReminders && <ExhibitionReminders/>}
     <UsageHistory enabled={!!caps.usage}/>
     <article className="card">
       <h2>내 로봇</h2>
@@ -73,10 +95,12 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
       {!caps.settings ? <p className="muted">설정 연결 준비 중</p> : <>
         <ResourceState {...settings}/>
         {draft && !settings.loading && !settings.error && <form onSubmit={e => { e.preventDefault(); void mutate('settings', 'PUT', draft); }}>
-          <p className="pill">{Number.isInteger(applied) && Number.isInteger(settings.data?.settings_version) && applied === settings.data?.settings_version ? '로봇 적용 완료' : '로봇 적용 대기'}</p>
+          <p className="pill">{Number.isInteger(applied) && Number.isInteger(settings.data?.settings_version) && applied === settings.data?.settings_version ? '시간표 적용 완료' : '시간표 적용 대기'}</p>
           {dirty && <p role="status" className="notice">저장하지 않은 변경 있음</p>}
           <fieldset disabled={busy} className="schedule-fieldset">
           <label className="check"><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })}/>먼저 말 걸기 사용</label>
+          {draft.proactive_frequency && <FrequencyPicker value={draft.proactive_frequency}
+            onChange={value => setDraft({ ...draft, proactive_frequency: value })}/>}
           {!draft.enabled && <p className="small muted">자동 알림 꺼짐</p>}
           <p className="small muted">시간표는 자동 알림에만 적용</p>
           <label>시간대<input value={draft.timezone} placeholder="Asia/Seoul" onChange={e => setDraft({ ...draft, timezone: e.target.value })}/></label>
@@ -88,7 +112,7 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
             <button type="button" disabled={busy || !draft.pause_until} onClick={() => setDraft({ ...draft, pause_until: null })}>일시정지 해제</button>
           </div>
           </fieldset>
-          <div className="schedule-save row wrap"><button className="primary" disabled={busy || !draft.weekly_schedule}>{busy ? '저장 중…' : '설정 저장'}</button><button type="button" disabled={busy} onClick={() => { setNotice(''); setError(''); settings.reload(); }}>저장된 설정 불러오기</button></div>
+          <div className="schedule-save row wrap"><button className="primary" disabled={busy}>{busy ? '저장 중…' : '설정 저장'}</button><button type="button" disabled={busy} onClick={() => { setNotice(''); setError(''); settings.reload(); }}>저장된 설정 불러오기</button></div>
         </form>}
       </>}
     </article>

@@ -79,6 +79,13 @@ dialog::backdrop { background: #231c1780; backdrop-filter: blur(3px); }
 .transcript strong { font-size: 11px; color: #746e64; }
 summary { cursor: pointer; padding: 12px 0; font-size: 14px; min-height: 44px; }
 fieldset { border: 0; padding: 0; }
+.voice-picker fieldset { margin: 0 0 14px; min-width: 0; }
+.voice-picker summary { font-size: 17px; font-weight: 700; }
+.voice-options { display: grid; margin-top: 8px; }
+.voice-option { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #eeeae3; padding: 2px 0; }
+.voice-option label { flex: 1; flex-direction: row; align-items: center; min-height: 44px; margin: 0; gap: 10px; overflow-wrap: anywhere; cursor: pointer; }
+.voice-option input { width: 19px; height: 19px; min-height: 19px; flex: 0 0 auto; margin: 0; accent-color: #286b4b; }
+.voice-option button { min-width: 44px; padding: 8px; }
 .date-toggle { justify-content: space-between; text-align: left; }
 .date-toggle > span { min-width: 0; overflow-wrap: anywhere; }
 .date-toggle > svg, .date-toggle .row { flex-shrink: 0; }

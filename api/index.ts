@@ -1,7 +1,10 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { mountVoiceRoutes } from './voice-routes';
+import { registerExhibitionRoutes } from './exhibition';
+import { taskProcessingStatus } from './task-processing';
 
-type Session = { userId: string; apiKey: string; expires: number };
+type Session = { userId: string; apiKey: string; expires: number; previewBinding?: string };
 type Options = { baseUrl?: string; secret?: string; fetch?: typeof fetch; secureCookie?: boolean; companionContract?: boolean; prototypeAccount?: { userId: string; apiKey: string } | null };
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -70,25 +73,28 @@ export function createApi(options: Options = {}) {
       decipher.setAuthTag(packed.subarray(12, 28));
       const s = JSON.parse(Buffer.concat([decipher.update(packed.subarray(28)), decipher.final()]).toString());
       if (typeof s.userId !== 'string' || typeof s.apiKey !== 'string' || !Number.isFinite(s.expires) || s.expires <= Date.now()) return null;
-      return s;
+      return { ...s, previewBinding: createHash('sha256').update(packed).digest('hex') };
     } catch { return null; }
   };
   // Upstream host is server configuration only. No client-selected URLs/redirects.
-  const remote = async (s: Session | null, path: string, method = 'GET', body?: unknown, timeout = 15000): Promise<any> => {
+  const upstream = async (s: Session | null, path: string, method: string, body: unknown, timeout: number,
+    accept = 'application/json', signal?: AbortSignal, previewBinding?: string): Promise<globalThis.Response> => {
     let response: globalThis.Response;
     try {
       response = await transport(baseUrl + path, {
-        method, redirect: 'error', signal: AbortSignal.timeout(timeout),
-        headers: { Accept: 'application/json', 'User-Agent': 'MindMateMobile/1.0',
-          ...(s ? { 'X-API-Key': s.apiKey } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        method, redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
+        headers: { Accept: accept, 'User-Agent': 'MindMateMobile/1.0',
+          ...(previewBinding ? { 'X-Mindmate-Preview-Session': previewBinding } : {}),
+          ...(s ? { 'X-API-Key': s.apiKey } : {}), ...(body === undefined ? {} : { 'Content-Type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' }) },
+        ...(body === undefined ? {} : { body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) }),
       });
     } catch (error) {
       const timeout = error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name);
       throw new ApiError(timeout ? 504 : 502, timeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
-        method === 'GET' ? '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.' : '서버 응답을 확인하지 못했습니다. 반영 여부를 새로 조회한 뒤 다시 시도해 주세요.');
+        method === 'GET' || previewBinding ? '서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.' : '서버 응답을 확인하지 못했습니다. 반영 여부를 새로 조회한 뒤 다시 시도해 주세요.');
     }
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       const messages: Record<number, string> = {
         401: '사용자 ID 또는 API 키를 확인해 주세요.', 403: '이 작업에 접근 권한이 없습니다.',
         404: '요청한 항목을 찾을 수 없습니다.', 405: '서버에서 아직 지원하지 않는 작업입니다.',
@@ -97,6 +103,10 @@ export function createApi(options: Options = {}) {
       };
       throw new ApiError(response.status >= 500 ? 502 : response.status, 'UPSTREAM_ERROR', messages[response.status] ?? '서버가 요청을 처리하지 못했습니다.');
     }
+    return response;
+  };
+  const remote = async (s: Session | null, path: string, method = 'GET', body?: unknown, timeout = 15000): Promise<any> => {
+    const response = await upstream(s, path, method, body, timeout);
     if (response.status === 204) return null;
     try { return await response.json(); } catch { throw new ApiError(502, 'INVALID_RESPONSE', '서버 응답을 읽을 수 없습니다.'); }
   };
@@ -111,6 +121,16 @@ export function createApi(options: Options = {}) {
     const has = (p: string, m: string) => !!schema?.paths?.[p]?.[m];
     return {
       schemaAvailable: !!schema?.paths,
+      profileEdit: has('/users/{user_id}/profile', 'get') && has('/users/{user_id}/profile', 'patch'),
+      memoryPending: has('/users/{user_id}/memory-pending/status', 'get'),
+      taskProcessing: has('/users/{user_id}/task-processing/status', 'get'),
+      exhibitionReminders: has('/users/{user_id}/exhibition/reminders', 'get') && has('/users/{user_id}/exhibition/reminders', 'post'),
+      voices: has('/users/{user_id}/voices', 'get') && has('/users/{user_id}/voices', 'post') &&
+        has('/users/{user_id}/voices/{voice_id}', 'patch') && has('/users/{user_id}/voices/{voice_id}', 'delete') &&
+        has('/users/{user_id}/voices/selection', 'put'),
+      voiceSettings: has('/users/{user_id}/voices/preferences', 'get') && has('/users/{user_id}/voices/preferences', 'put'),
+      personalVoicePreview: has('/users/{user_id}/inference/tts/voices/{voice_id}/preview', 'post') &&
+        has('/users/{user_id}/inference/tts/voices/previews/{handle}', 'get'),
       facts: has('/users/{user_id}/facts', 'get'), sessions: has('/users/{user_id}/sessions', 'get'),
       factEdit: has('/users/{user_id}/facts/{memory_id}', 'patch'), factDelete: has('/users/{user_id}/facts/{memory_id}', 'delete'),
       tasks: has('/users/{user_id}/future-tasks', 'get'),
@@ -180,7 +200,56 @@ export function createApi(options: Options = {}) {
     if (p?.user_id !== s.userId) throw new ApiError(502, 'INVALID_RESPONSE', '사용자 정보를 확인하지 못했습니다.');
     return ok(res, { userId: s.userId, userName: p.user_name, robotName: p.robot_name ?? null });
   }));
+  mountVoiceRoutes(app, { remote, userPath, invalid, requireVoice: () => requireCapability('voices'),
+    requireVoiceSettings: () => requireCapability('voiceSettings'),
+    preparePreview: async (s, voiceId, revision, signal) => {
+      await requireCapability('personalVoicePreview');
+      return upstream(s, userPath(s) + '/inference/tts/voices/' + voiceId + '/preview?revision=' + revision,
+        'POST', undefined, 95000, 'application/json', signal, s.previewBinding);
+    },
+    fetchPreview: (s, handle, signal) => upstream(s, userPath(s) + '/inference/tts/voices/previews/' + handle,
+      'GET', undefined, 15000, 'audio/wav', signal, s.previewBinding) });
+  registerExhibitionRoutes(app, { route, remote, userPath, requireCapability, invalid, ok });
   app.get('/api/v1/capabilities', route(async (_req, res) => ok(res, await capabilities())));
+  const editableProfile = (s: Session, data: any) => {
+    const fields = ['user_name', 'robot_name', 'persona'] as const;
+    if (data?.user_id !== s.userId || typeof data.version !== 'string' || !/^[a-f0-9]{64}$/.test(data.version) ||
+        fields.some(k => data[k] !== null && typeof data[k] !== 'string')) {
+      throw new ApiError(502, 'INVALID_RESPONSE', '프로필을 확인하지 못했습니다.');
+    }
+    return { user_name: data.user_name, robot_name: data.robot_name, persona: data.persona, version: data.version };
+  };
+  app.get('/api/v1/profile/preferences', route(async (_req, res) => {
+    await requireCapability('profileEdit');
+    const s = res.locals.session as Session;
+    return ok(res, editableProfile(s, await remote(s, userPath(s) + '/profile')));
+  }));
+  app.patch('/api/v1/profile/preferences', route(async (req, res) => {
+    await requireCapability('profileEdit');
+    const s = res.locals.session as Session;
+    const b = req.body;
+    if (typeof b?.expected_version !== 'string' || !/^[a-f0-9]{64}$/.test(b.expected_version)) throw invalid();
+    const patch = { user_name: text(b.user_name, 80), robot_name: text(b.robot_name, 80),
+      persona: text(b.persona, 2000), expected_version: b.expected_version };
+    return ok(res, editableProfile(s, await remote(s, userPath(s) + '/profile', 'PATCH', patch)));
+  }));
+  app.get('/api/v1/memory-pending', route(async (_req, res) => {
+    await requireCapability('memoryPending');
+    const s = res.locals.session as Session;
+    const data = await remote(s, userPath(s) + '/memory-pending/status');
+    if (!Number.isSafeInteger(data?.pending_count) || data.pending_count < 0 ||
+        !Number.isSafeInteger(data.batch_size) || data.batch_size <= 0) {
+      throw new ApiError(502, 'INVALID_RESPONSE', '정리 대기 수를 확인하지 못했습니다.');
+    }
+    return ok(res, { pending_count: data.pending_count, batch_size: data.batch_size });
+  }));
+  app.get('/api/v1/task-processing', route(async (_req, res) => {
+    await requireCapability('taskProcessing');
+    const s = res.locals.session as Session;
+    const data = taskProcessingStatus(await remote(s, userPath(s) + '/task-processing/status'));
+    if (!data) throw new ApiError(502, 'INVALID_RESPONSE', '일정 처리 상태를 확인하지 못했습니다.');
+    return ok(res, data);
+  }));
   app.get('/api/v1/usage', route(async (req, res) => {
     await requireCapability('usage');
     const s = res.locals.session as Session;
@@ -267,7 +336,9 @@ export function createApi(options: Options = {}) {
         return { day: d.day, enabled: d.enabled, hours: [...d.hours].sort((a: number, b: number) => a - b) };
       });
     }
-    return ok(res, await remote(s, userPath(s) + '/proactive-settings', 'PUT', { enabled: b.enabled, timezone: b.timezone, windows, pause_until: b.pause_until, settings_version: b.settings_version, ...(weekly_schedule === undefined ? {} : { weekly_schedule }) }));
+    if (b.proactive_frequency !== undefined && !['high','medium','low'].includes(b.proactive_frequency)) throw invalid();
+    return ok(res, await remote(s, userPath(s) + '/proactive-settings', 'PUT', { enabled: b.enabled, timezone: b.timezone, windows, pause_until: b.pause_until, settings_version: b.settings_version, ...(weekly_schedule === undefined ? {} : { weekly_schedule }),
+      ...(b.proactive_frequency === undefined ? {} : { proactive_frequency: b.proactive_frequency }) }));
   }));
   app.patch('/api/v1/tasks/:id', route(async (req, res) => {
     await requireCapability('taskEdit'); const s = res.locals.session as Session; const b = req.body;

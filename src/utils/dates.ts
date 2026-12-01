@@ -26,6 +26,17 @@ export function visibleTasks(tasks: Task[], now: Date) {
   return tasks.filter(t => t.status === 'pending' && !!t.due_date && !taskExpired(t, now))
     .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999') || (a.due_time || '99').localeCompare(b.due_time || '99') || a.task_id - b.task_id);
 }
+// Task management keeps overdue pending work. Reminder eligibility still uses
+// visibleTasks/alarmDue and must not be widened with this management list.
+export function managedTaskSections(tasks: Task[], now: Date) {
+  const dated = tasks.filter(t => t.status === 'pending' && !!t.due_date);
+  const order = (a: Task, b: Task) => (a.due_date || '').localeCompare(b.due_date || '') ||
+    (a.due_time || '99').localeCompare(b.due_time || '99') || a.task_id - b.task_id;
+  return {
+    upcoming: dated.filter(t => !taskExpired(t, now)).sort(order),
+    overdue: dated.filter(t => taskExpired(t, now)).sort((a, b) => order(b, a)),
+  };
+}
 export function alarmDue(task: Task, now: Date) {
   if (task.status !== 'pending' || !task.due_date || taskExpired(task, now)) return false;
   if (task.scheduled_at) {

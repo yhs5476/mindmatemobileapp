@@ -1,9 +1,22 @@
 export interface Profile { userId: string; userName: string; robotName: string | null }
 export interface Capabilities {
+  taskProcessing?: boolean;
+  profileEdit?: boolean;
+  memoryPending?: boolean;
+  exhibitionReminders?: boolean;
+  voices?: boolean;
+  voiceSettings?: boolean;
+  personalVoicePreview?: boolean;
   usage?: boolean;
   taskDelete?: boolean;
   schemaAvailable: boolean; facts: boolean; sessions: boolean; factEdit: boolean; factDelete: boolean;
   tasks: boolean; taskEdit: boolean; device: boolean; pair: boolean; settings: boolean; deliveries: boolean; extract: boolean;
+}
+
+export interface TaskProcessingStatus {
+  pending_count: number;
+  last_processed_at: string | null;
+  last_result: { created: number; updated: number; cancelled: number; completed: number; duplicates: number; stale: number } | null;
 }
 export interface UsageSession {
   usage_id: string; started_at: string; ended_at: string | null; character_id: string;
@@ -24,7 +37,7 @@ export interface Task {
   task_id: number; title: string; due_date: string | null; due_time: string | null; timezone: string;
   scheduled_at: string | null; time_precision: 'unspecified' | 'date' | 'hour' | 'minute';
   status: 'pending' | 'completed' | 'cancelled' | 'expired'; revision?: number; needs_clarification: boolean;
-  source_quote?: string;
+  source_quote?: string | null;
   reminder_not_before?: string | null; delete_after_delivery?: boolean;
 }
 export interface Device {
@@ -32,6 +45,7 @@ export interface Device {
   applied_settings_version: number | null; revision: number;
 }
 export interface ProactiveSettings {
+  proactive_frequency?: 'high' | 'medium' | 'low';
   enabled: boolean; timezone: string; windows: { day: number; start: string; end: string }[];
   weekly_schedule?: WeeklyDay[] | null;
   pause_until: string | null; settings_version: number; applied_settings_version: number | null;

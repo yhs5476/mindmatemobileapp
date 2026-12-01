@@ -7,7 +7,7 @@
     "build": "vite build",
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test tests/api.test.ts",
+    "test": "node --import tsx --test \"tests/*.test.ts\"",
     "test:browser": "playwright test",
     "test:live": "node scripts/live-smoke.mjs"
   },

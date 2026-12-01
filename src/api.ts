@@ -4,10 +4,12 @@ export class RequestError extends Error {
   constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 export async function request<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  const binary = options.body instanceof Blob ? options.body : null;
+  const body = binary ? await binary.arrayBuffer() : JSON.stringify(options.body);
   const response = await fetch('/api/v1/' + path, {
     method: options.method ?? 'GET', credentials: 'same-origin', cache: 'no-store', signal: options.signal,
-    headers: { 'X-Mindmate-Request': '1', ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    headers: { 'X-Mindmate-Request': '1', ...(body === undefined ? {} : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' }) },
+    body,
   });
   let payload;
   try { payload = await response.json(); } catch { throw new RequestError('서버 응답을 읽을 수 없습니다.', response.status); }

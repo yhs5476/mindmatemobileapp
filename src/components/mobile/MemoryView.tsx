@@ -4,10 +4,13 @@ import { request, message, useResource } from '../../api';
 import type { Capabilities, Fact, SessionRecord } from '../../mobile-types';
 import { dateInZone } from '../../utils/dates';
 import { Modal, Notice, ResourceState } from './Common';
+import { PendingMemory } from './PendingMemory';
+import { TaskProcessing } from './TaskProcessing';
 
 export function MemoryView({ caps }: { caps: Capabilities }) {
   const [mode, setMode] = useState<'facts' | 'sessions'>('facts');
   const resource = useResource<Fact[] | SessionRecord[]>(mode);
+  const [refresh, setRefresh] = useState(0);
   const [selection, setSelection] = useState<{ start: string; end: string; label: string } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(true);
   const [resultsOpen, setResultsOpen] = useState(false);
@@ -53,7 +56,9 @@ export function MemoryView({ caps }: { caps: Capabilities }) {
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
   return <section>
-    <div className="section-heading"><h1>기억</h1><button className="icon-button" onClick={resource.reload} aria-label="기억 새로고침"><RefreshCw size={20}/></button></div>
+    <div className="section-heading"><h1>기억</h1><button className="icon-button" onClick={() => { resource.reload(); setRefresh(n => n + 1); }} aria-label="기억 새로고침"><RefreshCw size={20}/></button></div>
+    {caps.memoryPending && <PendingMemory refresh={refresh}/>}
+    {caps.taskProcessing && <TaskProcessing refresh={refresh}/>}
     <div className="segment" aria-label="기억 보기 방식">
       <button aria-pressed={mode === 'facts'} onClick={() => { setMode('facts'); setNotice(''); }}><Brain size={17}/>기억</button>
       <button aria-pressed={mode === 'sessions'} onClick={() => { setMode('sessions'); setNotice(''); }}><MessageCircle size={17}/>대화 원문</button>

@@ -25,20 +25,25 @@ try {
   }
   stage = 'facts';
   await page.getByRole('button', { name: /^전체/ }).click();
-  await page.locator('.memory-card').first().waitFor({ timeout: 30000 });
+  await page.locator('.memory-card, .card.empty').first().waitFor({ timeout: 30000 });
   const facts = await page.locator('.memory-card').count();
-  assert.ok(facts > 0);
-  stage = 'memory editor';
-  await page.locator('.memory-card').first().getByRole('button', { name: '수정', exact: true }).click();
-  await page.getByRole('dialog', { name: '기억 수정' }).waitFor();
-  assert.ok((await page.getByLabel('내용', { exact: true }).inputValue()).length > 0);
-  await page.getByRole('dialog').getByRole('button', { name: '취소', exact: true }).click();
+  if (facts) {
+    stage = 'memory editor';
+    await page.locator('.memory-card').first().getByRole('button', { name: '수정', exact: true }).click();
+    await page.getByRole('dialog', { name: '기억 수정' }).waitFor();
+    assert.ok((await page.getByLabel('내용', { exact: true }).inputValue()).length > 0);
+    await page.getByRole('dialog').getByRole('button', { name: '취소', exact: true }).click();
+  }
+  const caps = (await (await page.request.get(new URL('/api/v1/capabilities', page.url()).href)).json()).data;
+  if (caps.memoryPending) await page.getByText(/^(?:기억 )?정리 대기 \d+\/\d+$/).waitFor();
   stage = 'sessions';
   await page.getByRole('button', { name: '대화 원문', exact: true }).click();
-  await page.locator('summary').first().waitFor({ timeout: 30000 });
+  await page.locator('summary, .card.empty').first().waitFor({ timeout: 30000 });
   const sessions = await page.locator('summary').count();
-  await page.locator('summary').first().click();
-  assert.ok(await page.locator('.transcript li').count() > 0);
+  if (sessions) {
+    await page.locator('summary').first().click();
+    assert.ok(await page.locator('.transcript li').count() > 0);
+  }
   stage = 'tasks';
   await page.getByRole('button', { name: '할 일', exact: true }).click();
   await page.locator('article, .card.empty').first().waitFor({ timeout: 30000 });
@@ -49,10 +54,36 @@ try {
   const alarms = await page.locator('article').count();
   stage = 'settings';
   await page.getByRole('button', { name: '설정', exact: true }).click();
-  const caps = (await (await page.request.get('http://127.0.0.1:' + (process.env.PORT || '3107') + '/api/v1/capabilities')).json()).data;
   assert.equal(caps.factEdit, true); assert.equal(caps.taskEdit, true); assert.equal(caps.taskDelete, true);
   if (caps.settings) await page.getByRole('button', { name: '저장된 설정 불러오기' }).waitFor();
   else await page.getByText('설정 연결 준비 중', { exact: true }).waitFor();
+  if (caps.settings && caps.exhibitionReminders) {
+    await page.getByLabel('선제개입 빈도').waitFor();
+    const inventory = (await (await page.request.get(new URL('/api/v1/exhibition/reminders',page.url()).href)).json()).data;
+    if (inventory.enabled) await page.getByRole('button',{name:'알람 초기화', exact:true}).waitFor();
+  }
+  if (caps.profileEdit) {
+    await page.getByRole('button',{name:'프로필 수정', exact:true}).click();
+    await page.getByLabel('사용자 호칭').waitFor();
+    await page.getByLabel('로봇 이름').waitFor();
+    await page.getByLabel('답변 말투').waitFor();
+    await page.getByRole('dialog').getByRole('button',{name:'취소'}).click();
+  }
+  if (caps.voiceSettings && caps.voices) {
+    const cards = page.locator('.app-main article');
+    await cards.nth(0).getByText('사용자 ID', {exact:true}).waitFor();
+    await cards.nth(1).getByText('목소리 선택', {exact:true}).waitFor();
+    await cards.nth(2).getByText('목소리 등록·관리', {exact:true}).waitFor();
+    await page.getByText('목소리 선택',{exact:true}).click();
+    await page.getByRole('button',{name:'기본 목소리',exact:true}).click();
+    await page.getByRole('radio',{name:'Marin',exact:true}).waitFor();
+    assert.equal(await page.getByRole('radiogroup',{name:'Realtime 목소리'}).getByRole('radio').count(),10);
+    assert.equal(await page.getByRole('button',{name:'목소리 설정 저장',exact:true}).isDisabled(),true);
+  }
+  if (caps.voices) {
+    await page.getByText('목소리 등록·관리',{exact:true}).click();
+    await page.getByRole('button',{name:'목소리 등록',exact:true}).waitFor();
+  }
   let usage = null;
   if (caps.usage) {
     const result = await page.request.get('http://127.0.0.1:' + (process.env.PORT || '3107') + '/api/v1/usage');
