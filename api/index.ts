@@ -1,6 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { mountVoiceRoutes } from './voice-routes';
+import { mountAvatarRoutes } from './avatar-routes';
 import { registerExhibitionRoutes } from './exhibition';
 import { taskProcessingStatus } from './task-processing';
 import { registerPushRoutes } from './push';
@@ -37,7 +38,7 @@ export function createApi(options: Options = {}) {
   app.use((req, res, next) => {
     const rewrite = req.query.__path;
     if (rewrite !== undefined) {
-      if (typeof rewrite !== 'string' || !/^\/(v1\/[a-zA-Z0-9_\/-]+|health)$/.test(rewrite)) {
+      if (typeof rewrite !== 'string' || !/^\/(v1\/[a-zA-Z0-9_\/-]+|v1\/avatars\/[0-9a-f]{32}\/assets\/(idle|talk_1|talk_2)\.png|health)$/.test(rewrite)) {
         return res.status(400).json({ success: false, code: 'INVALID_PATH', message: '요청 경로를 확인해 주세요.' });
       }
       const parsed = new URL(req.url, 'http://localhost');
@@ -80,14 +81,16 @@ export function createApi(options: Options = {}) {
   };
   // Upstream host is server configuration only. No client-selected URLs/redirects.
   const upstream = async (s: Session | null, path: string, method: string, body: unknown, timeout: number,
-    accept = 'application/json', signal?: AbortSignal, previewBinding?: string): Promise<globalThis.Response> => {
+    accept = 'application/json', signal?: AbortSignal, previewBinding?: string,
+    binaryHeaders?: { contentType: string; idempotencyKey: string }): Promise<globalThis.Response> => {
     let response: globalThis.Response;
     try {
       response = await transport(baseUrl + path, {
         method, redirect: 'error', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
         headers: { Accept: accept, 'User-Agent': 'MindMateMobile/1.0',
           ...(previewBinding ? { 'X-Mindmate-Preview-Session': previewBinding } : {}),
-          ...(s ? { 'X-API-Key': s.apiKey } : {}), ...(body === undefined ? {} : { 'Content-Type': Buffer.isBuffer(body) ? 'application/octet-stream' : 'application/json' }) },
+          ...(s ? { 'X-API-Key': s.apiKey } : {}), ...(body === undefined ? {} : { 'Content-Type': Buffer.isBuffer(body) ? (binaryHeaders?.contentType ?? 'application/octet-stream') : 'application/json' }),
+          ...(binaryHeaders ? { 'Idempotency-Key': binaryHeaders.idempotencyKey } : {}) },
         ...(body === undefined ? {} : { body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) }),
       });
     } catch (error) {
@@ -132,6 +135,9 @@ export function createApi(options: Options = {}) {
       taskNotices: has('/users/{user_id}/task-notices', 'get') && has('/users/{user_id}/task-notices/{notice_id}/seen', 'post') && has('/users/{user_id}/task-notices/{notice_id}/dismiss', 'post'),
       webPush: has('/users/{user_id}/push-config', 'get') && has('/users/{user_id}/push-subscriptions', 'post') && has('/users/{user_id}/push-subscriptions', 'delete') && has('/users/{user_id}/push-subscription-status', 'post'),
       exhibitionReminders: has('/users/{user_id}/exhibition/reminders', 'get') && has('/users/{user_id}/exhibition/reminders', 'post'),
+      avatars: has('/users/{user_id}/avatars', 'get') && has('/users/{user_id}/avatars', 'post') &&
+        has('/users/{user_id}/avatars/{avatar_id}', 'get') && has('/users/{user_id}/avatars/{avatar_id}', 'delete') &&
+        has('/users/{user_id}/avatars/current', 'get') && has('/users/{user_id}/avatars/selection', 'put'),
       voices: has('/users/{user_id}/voices', 'get') && has('/users/{user_id}/voices', 'post') &&
         has('/users/{user_id}/voices/{voice_id}', 'patch') && has('/users/{user_id}/voices/{voice_id}', 'delete') &&
         has('/users/{user_id}/voices/selection', 'put'),
@@ -208,6 +214,12 @@ export function createApi(options: Options = {}) {
     if (p?.user_id !== s.userId) throw new ApiError(502, 'INVALID_RESPONSE', '사용자 정보를 확인하지 못했습니다.');
     return ok(res, { userId: s.userId, userName: p.user_name, robotName: p.robot_name ?? null });
   }));
+  mountAvatarRoutes(app, { remote, userPath, invalid, requireAvatars: () => requireCapability('avatars'),
+    upload: (s, name, body, contentType, idempotencyKey, signal) => upstream(s,
+      userPath(s) + '/avatars?name=' + encodeURIComponent(name), 'POST', body, 45000,
+      'application/json', signal, undefined, { contentType, idempotencyKey }),
+    fetchAsset: (s, avatarId, frame, signal) => upstream(s,
+      userPath(s) + '/avatars/' + avatarId + '/assets/' + frame + '.png', 'GET', undefined, 15000, 'image/png', signal) });
   mountVoiceRoutes(app, { remote, userPath, invalid, requireVoice: () => requireCapability('voices'),
     requireVoiceSettings: () => requireCapability('voiceSettings'),
     preparePreview: async (s, voiceId, revision, signal) => {

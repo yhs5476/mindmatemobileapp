@@ -132,3 +132,15 @@ fieldset { border: 0; padding: 0; }
 .schedule-summary li span { min-width: 0; overflow-wrap: anywhere; }
 .schedule-save { margin-top: 16px; }
 .usage-entry { border-top: 1px solid #e5e1d8; padding-top: 14px; margin-top: 14px; }
+/* Avatar images are fetched only through the authenticated same-origin proxy. */
+.avatar-settings { margin-top: 16px; min-width: 0; }
+.avatar-upload { margin: 16px 0; }
+.avatar-frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.avatar-frames figure { margin: 0; min-width: 0; }
+.avatar-frames img, .avatar-stage img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: contain; background: #f4f1ec; border-radius: 12px; }
+.avatar-frames figcaption { text-align: center; font-size: 12px; margin-top: 6px; }
+.avatar-stage { width: 100%; max-width: 256px; margin: 12px auto; text-align: center; }
+.avatar-entry > button { margin-top: 8px; margin-right: 8px; }
+.avatar-entry strong { overflow-wrap: anywhere; }
+.avatar-entry progress { width: 100%; }
+.avatar-upload input[type=file] { width: 100%; min-width: 0; }

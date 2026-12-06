@@ -11,6 +11,7 @@ import { ExhibitionReminders } from './ExhibitionReminders';
 import { FrequencyPicker } from './FrequencyPicker';
 import { VoiceLibrary } from './VoiceLibrary';
 import { VoicePicker } from './VoicePicker';
+import { AvatarSettings } from './AvatarSettings';
 import { PushSettings } from './PushSettings';
 import { emptyWeek, normalizeSettings, withWeek } from '../../utils/schedule';
 
@@ -28,10 +29,11 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
   const [nextApiKey, setNextApiKey] = useState('');
   const [voiceLibraryChange, setVoiceLibraryChange] = useState(0);
   const [voiceSelectionChange, setVoiceSelectionChange] = useState(0);
+  const [changingIdentity, setChangingIdentity] = useState(false);
   const switchTo = async (useDefault = false) => {
-    setBusy(true); setError('');
+    setBusy(true); setChangingIdentity(true); setError('');
     try { await changeAccount(useDefault ? undefined : { userId: nextUserId.trim(), apiKey: nextApiKey.trim() }); setNextApiKey(''); setChangingAccount(false); }
-    catch (e) { setError(message(e)); } finally { setBusy(false); }
+    catch (e) { setError(message(e)); } finally { setBusy(false); setChangingIdentity(false); }
   };
   useEffect(() => { if (settings.data) setDraft(normalizeSettings(settings.data)); }, [settings.data]);
   useEffect(() => {
@@ -76,11 +78,12 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
         <label>변경할 API 키<input type="password" autoComplete="current-password" maxLength={512} required value={nextApiKey} onChange={e => setNextApiKey(e.target.value)}/></label>
         <div className="row wrap"><button type="submit" className="primary" disabled={busy || !nextUserId.trim() || !nextApiKey.trim()}>{busy ? '확인 중…' : '이 계정 적용'}</button><button type="button" disabled={busy} onClick={() => { setChangingAccount(false); setNextApiKey(''); }}>취소</button></div>
       </form>}
-      <button disabled={busy} onClick={async () => { setBusy(true); try { await logout(); } catch (e) { setError(message(e)); } finally { setBusy(false); } }}><LogOut size={16}/>계정 연결 해제</button>
+      <button disabled={busy} onClick={async () => { setBusy(true); setChangingIdentity(true); try { await logout(); } catch (e) { setError(message(e)); } finally { setBusy(false); setChangingIdentity(false); } }}><LogOut size={16}/>계정 연결 해제</button>
     </article>
     {caps.voices && caps.voiceSettings && <VoicePicker personalPreview={!!caps.personalVoicePreview}
       libraryChange={voiceLibraryChange} saved={() => setVoiceSelectionChange(v => v + 1)}/>}
     {caps.voices && <VoiceLibrary selectionChange={voiceSelectionChange} libraryChanged={() => setVoiceLibraryChange(v => v + 1)}/>}
+    {caps.avatars && !changingIdentity && <AvatarSettings key={profile.userId}/>}
     {caps.exhibitionReminders && <ExhibitionReminders/>}
     <PushSettings enabled={!!caps.webPush}/>
     <UsageHistory enabled={!!caps.usage}/>

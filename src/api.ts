@@ -3,12 +3,13 @@ import { useCallback, useEffect, useState } from 'react';
 export class RequestError extends Error {
   constructor(message: string, public status: number, public code?: string) { super(message); }
 }
-export async function request<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function request<T>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal; contentType?: string; idempotencyKey?: string } = {}): Promise<T> {
   const binary = options.body instanceof Blob ? options.body : null;
   const body = binary ? await binary.arrayBuffer() : JSON.stringify(options.body);
   const response = await fetch('/api/v1/' + path, {
     method: options.method ?? 'GET', credentials: 'same-origin', cache: 'no-store', signal: options.signal,
-    headers: { 'X-Mindmate-Request': '1', ...(body === undefined ? {} : { 'Content-Type': binary ? 'application/octet-stream' : 'application/json' }) },
+    headers: { 'X-Mindmate-Request': '1', ...(body === undefined ? {} : { 'Content-Type': binary ? (options.contentType ?? 'application/octet-stream') : 'application/json' }),
+      ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}) },
     body,
   });
   let payload;

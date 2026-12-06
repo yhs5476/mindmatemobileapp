@@ -1,5 +1,6 @@
 export interface Profile { userId: string; userName: string; robotName: string | null }
 export interface Capabilities {
+  avatars?: boolean;
   taskNotices?: boolean;
   webPush?: boolean;
   taskProcessing?: boolean;
@@ -13,6 +14,18 @@ export interface Capabilities {
   taskDelete?: boolean;
   schemaAvailable: boolean; facts: boolean; sessions: boolean; factEdit: boolean; factDelete: boolean;
   tasks: boolean; taskEdit: boolean; device: boolean; pair: boolean; settings: boolean; deliveries: boolean; extract: boolean;
+}
+
+export type AvatarFrame = 'idle' | 'talk_1' | 'talk_2';
+export interface AvatarRecord {
+  avatar_id: string; name: string; status: 'queued' | 'generating' | 'ready' | 'error';
+  progress: number; revision: number; created_at: string; updated_at: string; error: string | null;
+  frames: Partial<Record<AvatarFrame, { url: string; sha256: string; bytes: number; width: number; height: number }>>;
+}
+export interface AvatarSelection { avatar_id: string; revision: number }
+export interface AvatarLibrary {
+  avatars: AvatarRecord[]; selection: AvatarSelection | null; selection_version: number;
+  limits: { max_bytes: number; max_avatars: number };
 }
 
 export interface TaskProcessingStatus {
