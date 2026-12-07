@@ -7,6 +7,7 @@ import { Modal, ResourceState } from './Common';
 import { WeeklySchedule } from './WeeklySchedule';
 import { UsageHistory } from './UsageHistory';
 import { ProfileEditor } from './ProfileEditor';
+import { ResponseLanguage } from './ResponseLanguage';
 import { ExhibitionReminders } from './ExhibitionReminders';
 import { FrequencyPicker } from './FrequencyPicker';
 import { VoiceLibrary } from './VoiceLibrary';
@@ -80,10 +81,11 @@ export function SettingsView({ caps, profile, logout, refreshCapabilities, defau
       </form>}
       <button disabled={busy} onClick={async () => { setBusy(true); setChangingIdentity(true); try { await logout(); } catch (e) { setError(message(e)); } finally { setBusy(false); setChangingIdentity(false); } }}><LogOut size={16}/>계정 연결 해제</button>
     </article>
+    {caps.responseLanguage && !changingIdentity && <ResponseLanguage key={`language:${profile.userId}`} userId={profile.userId}/>}
     {caps.voices && caps.voiceSettings && <VoicePicker personalPreview={!!caps.personalVoicePreview}
       libraryChange={voiceLibraryChange} saved={() => setVoiceSelectionChange(v => v + 1)}/>}
     {caps.voices && <VoiceLibrary selectionChange={voiceSelectionChange} libraryChanged={() => setVoiceLibraryChange(v => v + 1)}/>}
-    {caps.avatars && !changingIdentity && <AvatarSettings key={profile.userId}/>}
+    {caps.avatars && !changingIdentity && <AvatarSettings key={`avatar:${profile.userId}`}/>}
     {caps.exhibitionReminders && <ExhibitionReminders/>}
     <PushSettings enabled={!!caps.webPush}/>
     <UsageHistory enabled={!!caps.usage}/>

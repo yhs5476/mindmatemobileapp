@@ -5,6 +5,7 @@ export interface Capabilities {
   webPush?: boolean;
   taskProcessing?: boolean;
   profileEdit?: boolean;
+  responseLanguage?: boolean;
   memoryPending?: boolean;
   exhibitionReminders?: boolean;
   voices?: boolean;

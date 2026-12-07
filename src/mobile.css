@@ -27,6 +27,10 @@ p { margin: 8px 0 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .eyebrow { color: #637e65; font-size: 10px; font-weight: 750; letter-spacing: 2px; }
 .card { background: #fff; border: 1px solid #e8e2d8; border-radius: 20px; padding: 20px; margin: 16px 0; box-shadow: 0 5px 22px #30261304; min-width: 0; }
 .card > :last-child { margin-bottom: 0; }
+.language-settings h2 { margin: 0; }
+.language-settings > .row { margin: -6px -6px 6px 0; }
+.language-options { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.language-conflict { border-top: 1px solid #e8e2d8; padding-top: 2px; }
 .row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .row > div { min-width: 0; }
 .between { justify-content: space-between; flex-wrap: wrap; }

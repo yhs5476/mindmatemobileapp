@@ -6,6 +6,7 @@ import { registerExhibitionRoutes } from './exhibition';
 import { taskProcessingStatus } from './task-processing';
 import { registerPushRoutes } from './push';
 import { registerTaskNoticeRoutes } from './task-notices';
+import { isLanguage, isVersion, readLanguage } from '../src/response-language';
 
 type Session = { userId: string; apiKey: string; expires: number; previewBinding?: string };
 type Options = { baseUrl?: string; secret?: string; fetch?: typeof fetch; secureCookie?: boolean; companionContract?: boolean; prototypeAccount?: { userId: string; apiKey: string } | null };
@@ -130,6 +131,7 @@ export function createApi(options: Options = {}) {
     return {
       schemaAvailable: !!schema?.paths,
       profileEdit: has('/users/{user_id}/profile', 'get') && has('/users/{user_id}/profile', 'patch'),
+      responseLanguage: has('/users/{user_id}/response-language', 'get') && has('/users/{user_id}/response-language', 'put'),
       memoryPending: has('/users/{user_id}/memory-pending/status', 'get'),
       taskProcessing: has('/users/{user_id}/task-processing/status', 'get'),
       taskNotices: has('/users/{user_id}/task-notices', 'get') && has('/users/{user_id}/task-notices/{notice_id}/seen', 'post') && has('/users/{user_id}/task-notices/{notice_id}/dismiss', 'post'),
@@ -234,6 +236,27 @@ export function createApi(options: Options = {}) {
   registerPushRoutes(app, { route, remote, userPath, requireCapability, invalid, ok,
     invalidResponse: () => new ApiError(502, 'INVALID_RESPONSE', '알림 서버 응답 확인 실패') });
   app.get('/api/v1/capabilities', route(async (_req, res) => ok(res, await capabilities())));
+  // Only the authenticated cookie selects the upstream account. Another tab may have replaced it.
+  const responseLanguage = route(async (req, res) => {
+    const s = res.locals.session as Session;
+    const writing = req.method === 'PUT';
+    const account = req.get('X-Mindmate-Account');
+    if ((writing || account !== undefined) && account !== s.userId) {
+      throw new ApiError(409, 'ACCOUNT_CHANGED', '연결 계정이 변경되었습니다. 앱을 새로고침하세요.');
+    }
+    const body = req.body;
+    if (writing && (!isLanguage(body?.response_language) || !isVersion(body?.expected_version) ||
+        Object.keys(body).length !== 2)) throw invalid();
+    await requireCapability('responseLanguage');
+    const value = readLanguage(await remote(s, userPath(s) + '/response-language', writing ? 'PUT' : 'GET',
+      writing ? { response_language: body.response_language, expected_version: body.expected_version } : undefined));
+    if (!value || (writing && (value.response_language !== body.response_language || value.version !== body.expected_version + 1))) {
+      throw new ApiError(502, 'INVALID_RESPONSE', '답변 언어를 확인하지 못했습니다.');
+    }
+    return ok(res, value);
+  });
+  app.get('/api/v1/response-language', responseLanguage);
+  app.put('/api/v1/response-language', responseLanguage);
   const editableProfile = (s: Session, data: any) => {
     const fields = ['user_name', 'robot_name', 'persona'] as const;
     if (data?.user_id !== s.userId || typeof data.version !== 'string' || !/^[a-f0-9]{64}$/.test(data.version) ||
